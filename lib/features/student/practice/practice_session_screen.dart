@@ -1,0 +1,571 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../../app/constants/firebase_paths.dart';
+import '../../../app/theme/app_spacing.dart';
+import '../../../core/utils/id_generator.dart';
+import '../../../models/exam_session_history_model.dart';
+import '../../../models/exam_session_model.dart';
+import '../../../models/question_model.dart';
+import '../../../models/tracked_question_model.dart';
+import '../../../providers/auth_provider.dart';
+import '../../../repositories/user_repository.dart';
+import '../../../services/firebase_database_service.dart';
+import '../../../services/local_storage_service.dart';
+import '../../../widgets/report_question_dialog.dart';
+
+/// Active practice mode screen with immediate answer validation and explanations.
+class PracticeSessionScreen extends StatefulWidget {
+  const PracticeSessionScreen({
+    super.key,
+    required this.questions,
+    required this.category,
+    this.subcategory,
+    this.initialSession,
+  });
+
+  final List<QuestionModel> questions;
+  final String category;
+  final String? subcategory;
+  final ExamSessionModel? initialSession;
+
+  @override
+  State<PracticeSessionScreen> createState() => _PracticeSessionScreenState();
+}
+
+class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
+  late int _currentIndex;
+  late Map<String, String> _userAnswers; // questionId -> selected choice key
+  late Set<String> _flagged;
+  late DateTime _startedAt;
+  bool _submittedCurrent = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialSession != null) {
+      _currentIndex = widget.questions.isEmpty
+          ? 0
+          : widget.initialSession!.currentIndex
+              .clamp(0, widget.questions.length - 1)
+              .toInt();
+      _userAnswers = Map<String, String>.from(widget.initialSession!.answers);
+      _startedAt = widget.initialSession!.startedAt;
+    } else {
+      _currentIndex = 0;
+      _userAnswers = {};
+      _startedAt = DateTime.now().toUtc();
+    }
+    _flagged = {};
+    if (_currentIndex < widget.questions.length) {
+      final currentId = widget.questions[_currentIndex].id;
+      _submittedCurrent = _userAnswers.containsKey(currentId);
+    }
+  }
+
+  QuestionModel get _currentQuestion => widget.questions[_currentIndex];
+
+  void _selectChoice(String choiceKey) {
+    if (_submittedCurrent) return; // Prevent changing after submission
+    setState(() {
+      _userAnswers[_currentQuestion.id] = choiceKey;
+    });
+    _saveProgress();
+  }
+
+  void _submitAnswer() {
+    if (!_userAnswers.containsKey(_currentQuestion.id)) return;
+    setState(() {
+      _submittedCurrent = true;
+    });
+    _saveProgress();
+  }
+
+  void _toggleFlag() {
+    final qId = _currentQuestion.id;
+    setState(() {
+      if (_flagged.contains(qId)) {
+        _flagged.remove(qId);
+      } else {
+        _flagged.add(qId);
+      }
+    });
+  }
+
+  Future<void> _saveProgress() async {
+    String? uid;
+    try {
+      uid = context.read<AuthProvider>().user?.id;
+    } catch (_) {}
+    if (uid == null || uid.isEmpty) return;
+
+    try {
+      final session = ExamSessionModel(
+        sessionId: widget.initialSession?.sessionId ?? IdGenerator.uuid(),
+        userId: uid,
+        mode: ExamMode.practice,
+        category: widget.category,
+        questionIds: widget.questions.map((q) => q.id).toList(),
+        currentIndex: _currentIndex,
+        answers: _userAnswers,
+        startedAt: _startedAt,
+        updatedAt: DateTime.now().toUtc(),
+        completed: false,
+      );
+      await LocalStorageService.instance.saveExamSession(session);
+    } catch (_) {}
+  }
+
+  void _nextQuestion() {
+    if (_currentIndex < widget.questions.length - 1) {
+      setState(() {
+        _currentIndex++;
+        _submittedCurrent = _userAnswers.containsKey(_currentQuestion.id);
+      });
+    } else {
+      _finishPractice();
+    }
+  }
+
+  void _previousQuestion() {
+    if (_currentIndex > 0) {
+      setState(() {
+        _currentIndex--;
+        _submittedCurrent = _userAnswers.containsKey(_currentQuestion.id);
+      });
+    }
+  }
+
+  Future<void> _finishPractice() async {
+    AuthProvider? authProvider;
+    UserRepository? userRepo;
+    FirebaseDatabaseService? dbService;
+    try {
+      authProvider = context.read<AuthProvider>();
+    } catch (_) {}
+    try {
+      userRepo = context.read<UserRepository>();
+    } catch (_) {}
+    try {
+      dbService = context.read<FirebaseDatabaseService>();
+    } catch (_) {}
+
+    final user = authProvider?.user;
+    final uid = user?.id ?? '';
+    final userIdent = (user?.username.isNotEmpty == true)
+        ? user!.username
+        : ((user?.email.isNotEmpty == true)
+            ? user!.email.split('@').first
+            : 'student');
+
+    int correct = 0;
+    int wrong = 0;
+    int unanswered = 0;
+    final Map<String, TrackedQuestionModel> trackedQuestions = {};
+    final List<String> completedIds = [];
+    final List<Map<String, dynamic>> weakQuestionsList = [];
+    final nowTimestamp = DateTime.now().toUtc().toIso8601String();
+
+    for (final q in widget.questions) {
+      final selected = _userAnswers[q.id];
+      final isAnswered = selected != null && selected.trim().isNotEmpty;
+      if (!isAnswered) {
+        unanswered++;
+      } else {
+        final isCorrect = selected.trim().toUpperCase() ==
+            q.correctAnswer.trim().toUpperCase();
+        if (isCorrect) {
+          correct++;
+        } else {
+          wrong++;
+        }
+        completedIds.add(q.id);
+
+        if (!isCorrect) {
+          weakQuestionsList.add({
+            'category': q.category,
+            'subcategory': q.subcategory,
+            'choices': q.choices,
+            'correctAnswer': q.correctAnswer,
+            'createdAt': q.createdAt.toIso8601String(),
+            'explanation': q.explanation,
+            'flaggedTimestamp': nowTimestamp,
+            'id': q.id,
+            'keywords': q.rawKeywords ?? q.keywords,
+            'missedInMode': 'Practice Mode',
+            'question': q.question,
+            'updatedAt': q.updatedAt.toIso8601String(),
+          });
+        }
+      }
+
+      final isQCorrect = isAnswered &&
+          selected.trim().toUpperCase() == q.correctAnswer.trim().toUpperCase();
+      trackedQuestions[q.id] = TrackedQuestionModel(
+        id: q.id,
+        question: q.question,
+        userSelection: selected ?? '',
+        correctAnswer: q.correctAnswer,
+        isCorrect: isQCorrect,
+        explanation: q.explanation,
+        keywords: q.rawKeywords ?? q.keywords,
+      );
+    }
+
+    final total = widget.questions.length;
+    final accuracy = total > 0 ? (correct / total) * 100.0 : 0.0;
+    final timeUsed = DateTime.now().toUtc().difference(_startedAt).inSeconds;
+
+    final sessionId = widget.initialSession?.sessionId ?? IdGenerator.uuid();
+    final historySession = ExamSessionHistoryModel(
+      sessionId: sessionId,
+      userIdentifier: userIdent,
+      category: widget.category,
+      correctCount: correct,
+      wrongCount: wrong,
+      finalScore: correct,
+      totalQuestionsCount: total,
+      timestamp: nowTimestamp,
+      questionsTracked: trackedQuestions,
+    );
+
+    // Save to Firebase database & user progress
+    try {
+      if (userRepo != null && uid.isNotEmpty && uid != 'anonymous') {
+        final userKey = await userRepo.resolveUserKey(
+          uid,
+          email: user?.email,
+          username: user?.username,
+        );
+        await userRepo.recordPracticeResult(
+          userKey: userKey,
+          correctCount: correct,
+          wrongCount: wrong,
+          completedQuestionIds: completedIds,
+          weakQuestions: weakQuestionsList,
+          historySession: historySession,
+        );
+      } else if (dbService != null && uid.isNotEmpty) {
+        final sessionPath = FirebasePaths.historySession(uid, historySession.sessionId);
+        await dbService.set(sessionPath, historySession.toMap());
+      }
+      if (uid.isNotEmpty && uid != 'anonymous') {
+        await LocalStorageService.instance.clearExamSession(uid);
+      }
+    } catch (_) {
+      // Non-blocking write fallback
+    }
+
+    if (!mounted) return;
+
+    // Show summary modal
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(
+              accuracy >= 80 ? Icons.stars : Icons.check_circle_outline,
+              color: accuracy >= 80 ? Colors.amber : Colors.blue,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            const Text('Practice Complete'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Score: $correct / $total (${accuracy.toStringAsFixed(1)}%)',
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text('Correct Answers: $correct',
+                style: const TextStyle(color: Colors.green)),
+            Text('Incorrect Answers: $wrong',
+                style: const TextStyle(color: Colors.red)),
+            Text('Unanswered: $unanswered',
+                style: const TextStyle(color: Colors.grey)),
+            const SizedBox(height: AppSpacing.sm),
+            Text('Time Spent: ${timeUsed ~/ 60}m ${timeUsed % 60}s'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop(); // Close dialog
+              setState(() {
+                _submittedCurrent = true;
+              });
+            },
+            child: const Text('Review Answers'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.of(context).pop(); // Close dialog
+              Navigator.of(context).pop(); // Exit practice session
+            },
+            child: const Text('Return to Setup'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final titleText = widget.subcategory != null && widget.subcategory!.isNotEmpty
+        ? '${widget.category} (${widget.subcategory})'
+        : '${widget.category} Practice';
+
+    if (widget.questions.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: Text(titleText)),
+        body: const SafeArea(
+          child: Center(
+            child: Padding(
+              padding: EdgeInsets.all(AppSpacing.md),
+              child: Text(
+                'No questions are available for this practice session.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final q = _currentQuestion;
+    final selectedChoice = _userAnswers[q.id];
+    final isFlagged = _flagged.contains(q.id);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(titleText),
+        actions: [
+          IconButton(
+            tooltip: isFlagged ? 'Unflag Question' : 'Flag Question',
+            icon: Icon(
+              isFlagged ? Icons.bookmark : Icons.bookmark_border,
+              color: isFlagged ? Colors.amber : null,
+            ),
+            onPressed: _toggleFlag,
+          ),
+          IconButton(
+            tooltip: 'Report Issue',
+            icon: const Icon(Icons.report_problem_outlined),
+            onPressed: () => ReportQuestionDialog.show(
+              context,
+              questionId: q.id,
+              category: q.category,
+            ),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Progress Indicator Header
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.xs,
+              ),
+              child: Row(
+                children: [
+                  Text(
+                    'Question ${_currentIndex + 1} of ${widget.questions.length}',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${widget.questions.length} '
+                    '${widget.questions.length == 1 ? 'question' : 'questions'}',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  if (q.subcategory.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(right: AppSpacing.xs),
+                      child: Chip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(q.subcategory),
+                        labelStyle: const TextStyle(fontSize: 10),
+                      ),
+                    ),
+                  if (q.difficulty.isNotEmpty)
+                    Chip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(q.difficulty.toUpperCase()),
+                      labelStyle: const TextStyle(fontSize: 10),
+                    ),
+                ],
+              ),
+            ),
+            LinearProgressIndicator(
+              value: (_currentIndex + 1) / widget.questions.length,
+            ),
+
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Question text card
+                    Card(
+                      elevation: 2,
+                      child: Padding(
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        child: Text(
+                          q.question.isNotEmpty
+                              ? q.question
+                              : 'Question text is unavailable (${q.id}).',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+
+                    // Choice options
+                    ...q.orderedChoiceKeys.map((choiceKey) {
+                      final choiceText = q.choices[choiceKey]!;
+                      final isSelected = selectedChoice == choiceKey;
+                      final isCorrect = choiceKey.trim().toUpperCase() ==
+                          q.correctAnswer.trim().toUpperCase();
+
+                      Color? tileColor;
+                      IconData icon = Icons.radio_button_unchecked;
+                      Color iconColor = theme.hintColor;
+
+                      if (_submittedCurrent) {
+                        if (isCorrect) {
+                          tileColor = Colors.green.shade50;
+                          icon = Icons.check_circle;
+                          iconColor = Colors.green;
+                        } else if (isSelected) {
+                          tileColor = Colors.red.shade50;
+                          icon = Icons.cancel;
+                          iconColor = Colors.red;
+                        }
+                      } else if (isSelected) {
+                        icon = Icons.radio_button_checked;
+                        iconColor = theme.colorScheme.primary;
+                      }
+
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+                        decoration: BoxDecoration(
+                          color: tileColor,
+                          border: Border.all(
+                            color: isSelected
+                                ? theme.colorScheme.primary
+                                : theme.dividerColor,
+                            width: isSelected ? 2 : 1,
+                          ),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: ListTile(
+                          leading: Icon(icon, color: iconColor),
+                          title: Text(
+                            '$choiceKey) $choiceText',
+                            style: TextStyle(
+                              fontWeight: isSelected
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
+                            ),
+                          ),
+                          onTap: _submittedCurrent
+                              ? null
+                              : () => _selectChoice(choiceKey),
+                        ),
+                      );
+                    }),
+
+                    const SizedBox(height: AppSpacing.md),
+
+                    // Submit section
+                    if (!_submittedCurrent && selectedChoice != null)
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                        ),
+                        icon: const Icon(Icons.check),
+                        label: const Text('Check Answer'),
+                        onPressed: _submitAnswer,
+                      ),
+
+                    if (_submittedCurrent && q.explanation.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      Card(
+                        color: theme.colorScheme.surfaceContainerHighest,
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.lightbulb_outline,
+                                      color: Colors.amber),
+                                  const SizedBox(width: AppSpacing.xs),
+                                  Text(
+                                    'Explanation',
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(q.explanation),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+
+            // Bottom Navigation Controls
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surface,
+                border: Border(top: BorderSide(color: theme.dividerColor)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  TextButton.icon(
+                    icon: const Icon(Icons.arrow_back),
+                    label: const Text('Previous'),
+                    onPressed: _currentIndex > 0 ? _previousQuestion : null,
+                  ),
+                  ElevatedButton.icon(
+                    icon: Icon(_currentIndex == widget.questions.length - 1
+                        ? Icons.flag
+                        : Icons.arrow_forward),
+                    label: Text(_currentIndex == widget.questions.length - 1
+                        ? 'Finish'
+                        : 'Next'),
+                    onPressed: _nextQuestion,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

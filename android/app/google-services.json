@@ -1,0 +1,49 @@
+{
+  "project_info": {
+    "project_number": "944964886591",
+    "firebase_url": "https://cscdatabase-d5dfd-default-rtdb.firebaseio.com",
+    "project_id": "cscdatabase-d5dfd",
+    "storage_bucket": "cscdatabase-d5dfd.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:944964886591:android:96426c40e7f7b5fb91188a",
+        "android_client_info": {
+          "package_name": "com.example.csc_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCcDrv2RxGxQBz_vLs4ptEGPOkIqAb8TEs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:944964886591:android:71d50e2d379130eb91188a",
+        "android_client_info": {
+          "package_name": "com.example.csc_app2026"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCcDrv2RxGxQBz_vLs4ptEGPOkIqAb8TEs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

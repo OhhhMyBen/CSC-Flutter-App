@@ -1,0 +1,108 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "activation_keys": {
+      ".read": true,
+      ".indexOn": ["key", "used"],
+      "$key": {
+        ".read": true,
+        ".write": "auth != null"
+      }
+    },
+
+    "registrationCodes": {
+      ".read": true,
+      ".indexOn": ["code", "status"],
+      "$code": {
+        ".read": true,
+        ".write": "auth != null"
+      }
+    },
+
+    "users": {
+      ".read": true,
+      "$uid": {
+        ".read": true,
+        ".write": "auth != null"
+      }
+    },
+
+    "usernames": {
+      ".read": true,
+      "$username": {
+        ".read": true,
+        ".write": "auth != null"
+      }
+    },
+
+    "emails": {
+      ".read": true,
+      "$email": {
+        ".read": true,
+        ".write": "auth != null"
+      }
+    },
+
+    "history": {
+      ".read": true,
+      "$parentKey": {
+        ".read": true,
+        ".write": "auth != null",
+        ".indexOn": ["userIdentifier", "timestamp"]
+      }
+    },
+
+    "categories": {
+      ".read": true,
+      ".write": "auth != null"
+    },
+
+    "questions": {
+      ".read": true,
+      ".write": "auth != null"
+    },
+
+    "examResults": {
+      ".read": true,
+      ".write": "auth != null",
+      ".indexOn": ["userId", "completedAt"]
+    },
+
+    "userProgress": {
+      ".read": true,
+      ".write": "auth != null"
+    },
+
+    "weakTopics": {
+      ".read": true,
+      ".write": "auth != null"
+    },
+
+    "questionReports": {
+      ".read": true,
+      ".write": "auth != null"
+    },
+
+    "leaderboard": {
+      ".read": true,
+      ".write": "auth != null"
+    },
+
+    "appSettings": {
+      ".read": true,
+      ".write": "auth != null"
+    },
+
+    "auditLogs": {
+      ".read": true,
+      ".write": "auth != null"
+    },
+
+    "reviewSchedules": {
+      ".read": true,
+      ".write": "auth != null"
+    }
+  }
+}
