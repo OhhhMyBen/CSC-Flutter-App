@@ -324,7 +324,7 @@ class _MockExamResultScreenState extends State<MockExamResultScreen> {
                         child: ListTile(
                           leading: Icon(icon, color: iconColor),
                           title: Text(
-                            '$choiceKey) $choiceText',
+                            choiceText,
                             style: TextStyle(
                               color: theme.colorScheme.onSurface,
                               fontWeight: (isAnswerKey || isUserChoice)

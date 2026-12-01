@@ -41,7 +41,9 @@ void main() {
           'According to the Constitution, where does sovereignty reside?'),
       findsOneWidget,
     );
-    expect(find.text('B) The people'), findsOneWidget);
+    expect(find.text('The people'), findsOneWidget);
+    expect(find.text('B) The people'), findsNothing);
+    expect(find.text('• The people'), findsNothing);
   });
 
   testWidgets('selects answer, auto-checks, and reveals explanation',
@@ -59,7 +61,7 @@ void main() {
     expect(find.text('Explanation'), findsNothing);
 
     // Select choice B — automatically checked without a manual Check Answer button
-    await tester.tap(find.text('B) The people'));
+    await tester.tap(find.text('The people'));
     await tester.pump();
 
     expect(find.text('Check Answer'), findsNothing);
@@ -79,7 +81,7 @@ void main() {
     );
 
     // Select choice B
-    await tester.tap(find.text('B) The people'));
+    await tester.tap(find.text('The people'));
     await tester.pump();
 
     // Tap Finish button

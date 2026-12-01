@@ -114,7 +114,7 @@ class _BookmarkedQuestionsScreenState extends State<BookmarkedQuestionsScreen> {
                       const SizedBox(width: AppSpacing.xs),
                       Expanded(
                         child: Text(
-                          '$key) ${q.choices[key]}',
+                          q.choices[key] ?? '',
                           style: TextStyle(
                             fontWeight:
                                 isCorrect ? FontWeight.bold : FontWeight.normal,

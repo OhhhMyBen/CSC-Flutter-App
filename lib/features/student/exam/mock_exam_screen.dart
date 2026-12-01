@@ -40,11 +40,16 @@ class _MockExamScreenState extends State<MockExamScreen> {
   late int _remainingSeconds;
   Timer? _timer;
   late DateTime _startedAt;
+  late final Map<String, List<String>> _shuffledChoiceKeysByQuestion;
   bool _submitting = false;
 
   @override
   void initState() {
     super.initState();
+    _shuffledChoiceKeysByQuestion = {
+      for (final q in widget.questions)
+        q.id: (List<String>.from(q.orderedChoiceKeys)..shuffle()),
+    };
     if (widget.initialSession != null) {
       _currentIndex = widget.initialSession!.currentIndex;
       _answers = Map<String, String>.from(widget.initialSession!.answers);
@@ -455,10 +460,11 @@ class _MockExamScreenState extends State<MockExamScreen> {
                       ),
                       const SizedBox(height: AppSpacing.md),
 
-                      // Choices list
-                      ...q.choices.entries.map((entry) {
-                        final choiceKey = entry.key;
-                        final choiceText = entry.value;
+                      // Choices list (shuffled, bulleted without letter prefixes)
+                      ...(_shuffledChoiceKeysByQuestion[q.id] ??
+                              q.orderedChoiceKeys)
+                          .map((choiceKey) {
+                        final choiceText = q.choices[choiceKey]!;
                         final isSelected = selectedChoice == choiceKey;
 
                         return Container(
@@ -482,7 +488,7 @@ class _MockExamScreenState extends State<MockExamScreen> {
                                   : theme.hintColor,
                             ),
                             title: Text(
-                              '$choiceKey) $choiceText',
+                              choiceText,
                               style: TextStyle(
                                 fontWeight:
                                     isSelected ? FontWeight.bold : FontWeight.normal,

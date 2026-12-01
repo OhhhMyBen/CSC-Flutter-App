@@ -40,12 +40,17 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
   late Map<String, String> _userAnswers; // questionId -> selected choice key
   late Set<String> _flagged;
   late DateTime _startedAt;
+  late final Map<String, List<String>> _shuffledChoiceKeysByQuestion;
   bool _submittedCurrent = false;
   bool _finishing = false;
 
   @override
   void initState() {
     super.initState();
+    _shuffledChoiceKeysByQuestion = {
+      for (final q in widget.questions)
+        q.id: (List<String>.from(q.orderedChoiceKeys)..shuffle()),
+    };
     if (widget.initialSession != null) {
       _currentIndex = widget.questions.isEmpty
           ? 0
@@ -486,8 +491,10 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
                     ),
                     const SizedBox(height: AppSpacing.md),
 
-                    // Choice options
-                    ...q.orderedChoiceKeys.map((choiceKey) {
+                    // Choice options (shuffled, bulleted without letter prefixes)
+                    ...(_shuffledChoiceKeysByQuestion[q.id] ??
+                            q.orderedChoiceKeys)
+                        .map((choiceKey) {
                       final choiceText = q.choices[choiceKey]!;
                       final isSelected = selectedChoice == choiceKey;
                       final isCorrect = choiceKey.trim().toUpperCase() ==
@@ -535,7 +542,7 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
                         child: ListTile(
                           leading: Icon(icon, color: iconColor),
                           title: Text(
-                            '$choiceKey) $choiceText',
+                            choiceText,
                             style: TextStyle(
                               color: theme.colorScheme.onSurface,
                               fontWeight: isSelected || (_submittedCurrent && isCorrect)
