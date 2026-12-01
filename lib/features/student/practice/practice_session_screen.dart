@@ -40,6 +40,7 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
   late Set<String> _flagged;
   late DateTime _startedAt;
   bool _submittedCurrent = false;
+  bool _finishing = false;
 
   @override
   void initState() {
@@ -131,181 +132,194 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
   }
 
   Future<void> _finishPractice() async {
-    AuthProvider? authProvider;
-    UserRepository? userRepo;
-    FirebaseDatabaseService? dbService;
+    if (_finishing) return;
+    _finishing = true;
     try {
-      authProvider = context.read<AuthProvider>();
-    } catch (_) {}
-    try {
-      userRepo = context.read<UserRepository>();
-    } catch (_) {}
-    try {
-      dbService = context.read<FirebaseDatabaseService>();
-    } catch (_) {}
+      AuthProvider? authProvider;
+      UserRepository? userRepo;
+      FirebaseDatabaseService? dbService;
+      try {
+        authProvider = context.read<AuthProvider>();
+      } catch (_) {}
+      try {
+        userRepo = context.read<UserRepository>();
+      } catch (_) {}
+      try {
+        dbService = context.read<FirebaseDatabaseService>();
+      } catch (_) {}
 
-    final user = authProvider?.user;
-    final uid = user?.id ?? '';
-    final userIdent = (user?.username.isNotEmpty == true)
-        ? user!.username
-        : ((user?.email.isNotEmpty == true)
-            ? user!.email.split('@').first
-            : 'student');
+      final user = authProvider?.user;
+      final uid = user?.id ?? '';
+      final userIdent = (user?.username.isNotEmpty == true)
+          ? user!.username
+          : ((user?.email.isNotEmpty == true)
+              ? user!.email.split('@').first
+              : 'student');
 
-    int correct = 0;
-    int wrong = 0;
-    int unanswered = 0;
-    final Map<String, TrackedQuestionModel> trackedQuestions = {};
-    final List<String> completedIds = [];
-    final List<Map<String, dynamic>> weakQuestionsList = [];
-    final nowTimestamp = DateTime.now().toUtc().toIso8601String();
+      int correct = 0;
+      int wrong = 0;
+      int unanswered = 0;
+      final Map<String, TrackedQuestionModel> trackedQuestions = {};
+      final List<String> completedIds = [];
+      final List<Map<String, dynamic>> weakQuestionsList = [];
+      final nowTimestamp = DateTime.now().toUtc().toIso8601String();
 
-    for (final q in widget.questions) {
-      final selected = _userAnswers[q.id];
-      final isAnswered = selected != null && selected.trim().isNotEmpty;
-      if (!isAnswered) {
-        unanswered++;
-      } else {
-        final isCorrect = selected.trim().toUpperCase() ==
-            q.correctAnswer.trim().toUpperCase();
-        if (isCorrect) {
-          correct++;
+      for (final q in widget.questions) {
+        final selected = _userAnswers[q.id];
+        final isAnswered = selected != null && selected.trim().isNotEmpty;
+        if (!isAnswered) {
+          unanswered++;
         } else {
-          wrong++;
-        }
-        completedIds.add(q.id);
+          final isCorrect = selected.trim().toUpperCase() ==
+              q.correctAnswer.trim().toUpperCase();
+          if (isCorrect) {
+            correct++;
+          } else {
+            wrong++;
+          }
+          completedIds.add(q.id);
 
-        if (!isCorrect) {
-          weakQuestionsList.add({
-            'category': q.category,
-            'subcategory': q.subcategory,
-            'choices': q.choices,
-            'correctAnswer': q.correctAnswer,
-            'createdAt': q.createdAt.toIso8601String(),
-            'explanation': q.explanation,
-            'flaggedTimestamp': nowTimestamp,
-            'id': q.id,
-            'keywords': q.rawKeywords ?? q.keywords,
-            'missedInMode': 'Practice Mode',
-            'question': q.question,
-            'updatedAt': q.updatedAt.toIso8601String(),
-          });
+          if (!isCorrect) {
+            weakQuestionsList.add({
+              'category': q.category,
+              'subcategory': q.subcategory,
+              'choices': q.choices,
+              'correctAnswer': q.correctAnswer,
+              'createdAt': q.createdAt.toIso8601String(),
+              'explanation': q.explanation,
+              'flaggedTimestamp': nowTimestamp,
+              'id': q.id,
+              'keywords': q.rawKeywords ?? q.keywords,
+              'missedInMode': 'Practice Mode',
+              'question': q.question,
+              'updatedAt': q.updatedAt.toIso8601String(),
+            });
+          }
         }
+
+        final isQCorrect = isAnswered &&
+            selected.trim().toUpperCase() ==
+                q.correctAnswer.trim().toUpperCase();
+        trackedQuestions[q.id] = TrackedQuestionModel(
+          id: q.id,
+          question: q.question,
+          userSelection: selected ?? '',
+          correctAnswer: q.correctAnswer,
+          isCorrect: isQCorrect,
+          explanation: q.explanation,
+          keywords: q.rawKeywords ?? q.keywords,
+        );
       }
 
-      final isQCorrect = isAnswered &&
-          selected.trim().toUpperCase() == q.correctAnswer.trim().toUpperCase();
-      trackedQuestions[q.id] = TrackedQuestionModel(
-        id: q.id,
-        question: q.question,
-        userSelection: selected ?? '',
-        correctAnswer: q.correctAnswer,
-        isCorrect: isQCorrect,
-        explanation: q.explanation,
-        keywords: q.rawKeywords ?? q.keywords,
+      final total = widget.questions.length;
+      final accuracy = total > 0 ? (correct / total) * 100.0 : 0.0;
+      final timeUsed = DateTime.now().toUtc().difference(_startedAt).inSeconds;
+
+      final sessionId = widget.initialSession?.sessionId ?? IdGenerator.uuid();
+      final historySession = ExamSessionHistoryModel(
+        sessionId: sessionId,
+        userIdentifier: userIdent,
+        category: widget.category,
+        correctCount: correct,
+        wrongCount: wrong,
+        finalScore: correct,
+        totalQuestionsCount: total,
+        timestamp: nowTimestamp,
+        questionsTracked: trackedQuestions,
       );
-    }
 
-    final total = widget.questions.length;
-    final accuracy = total > 0 ? (correct / total) * 100.0 : 0.0;
-    final timeUsed = DateTime.now().toUtc().difference(_startedAt).inSeconds;
-
-    final sessionId = widget.initialSession?.sessionId ?? IdGenerator.uuid();
-    final historySession = ExamSessionHistoryModel(
-      sessionId: sessionId,
-      userIdentifier: userIdent,
-      category: widget.category,
-      correctCount: correct,
-      wrongCount: wrong,
-      finalScore: correct,
-      totalQuestionsCount: total,
-      timestamp: nowTimestamp,
-      questionsTracked: trackedQuestions,
-    );
-
-    // Save to Firebase database & user progress
-    try {
-      if (userRepo != null && uid.isNotEmpty && uid != 'anonymous') {
-        final userKey = await userRepo.resolveUserKey(
-          uid,
-          email: user?.email,
-          username: user?.username,
-        );
-        await userRepo.recordPracticeResult(
-          userKey: userKey,
-          correctCount: correct,
-          wrongCount: wrong,
-          completedQuestionIds: completedIds,
-          weakQuestions: weakQuestionsList,
-          historySession: historySession,
-        );
-      } else if (dbService != null && uid.isNotEmpty) {
-        final sessionPath = FirebasePaths.historySession(uid, historySession.sessionId);
-        await dbService.set(sessionPath, historySession.toMap());
+      // Save to Firebase database, weak topics, spaced repetition & user progress
+      try {
+        if (userRepo != null && uid.isNotEmpty && uid != 'anonymous') {
+          final userKey = await userRepo.resolveUserKey(
+            uid,
+            email: user?.email,
+            username: user?.username,
+          );
+          await userRepo.recordPracticeResult(
+            userKey: userKey,
+            correctCount: correct,
+            wrongCount: wrong,
+            completedQuestionIds: completedIds,
+            weakQuestions: weakQuestionsList,
+            historySession: historySession,
+          );
+          await userRepo.recordWeakTopicOutcomes(
+            uid: uid,
+            questions: widget.questions,
+            userAnswers: _userAnswers,
+          );
+        } else if (dbService != null && uid.isNotEmpty) {
+          final sessionPath =
+              FirebasePaths.historySession(uid, historySession.sessionId);
+          await dbService.set(sessionPath, historySession.toMap());
+        }
+        if (uid.isNotEmpty && uid != 'anonymous') {
+          await LocalStorageService.instance.clearExamSession(uid);
+        }
+      } catch (_) {
+        // Non-blocking write fallback
       }
-      if (uid.isNotEmpty && uid != 'anonymous') {
-        await LocalStorageService.instance.clearExamSession(uid);
-      }
-    } catch (_) {
-      // Non-blocking write fallback
-    }
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    // Show summary modal
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(
-              accuracy >= 80 ? Icons.stars : Icons.check_circle_outline,
-              color: accuracy >= 80 ? Colors.amber : Colors.blue,
+      // Show summary modal
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => AlertDialog(
+          title: Row(
+            children: [
+              Icon(
+                accuracy >= 80 ? Icons.stars : Icons.check_circle_outline,
+                color: accuracy >= 80 ? Colors.amber : Colors.blue,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              const Text('Practice Complete'),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Score: $correct / $total (${accuracy.toStringAsFixed(1)}%)',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Text('Correct Answers: $correct',
+                  style: const TextStyle(color: Colors.green)),
+              Text('Incorrect Answers: $wrong',
+                  style: const TextStyle(color: Colors.red)),
+              Text('Unanswered: $unanswered',
+                  style: const TextStyle(color: Colors.grey)),
+              const SizedBox(height: AppSpacing.sm),
+              Text('Time Spent: ${timeUsed ~/ 60}m ${timeUsed % 60}s'),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(context).pop(); // Close dialog
+                setState(() {
+                  _submittedCurrent = true;
+                });
+              },
+              child: const Text('Review Answers'),
             ),
-            const SizedBox(width: AppSpacing.sm),
-            const Text('Practice Complete'),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.of(context).pop(); // Close dialog
+                Navigator.of(context).pop(); // Exit practice session
+              },
+              child: const Text('Return to Setup'),
+            ),
           ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Score: $correct / $total (${accuracy.toStringAsFixed(1)}%)',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Text('Correct Answers: $correct',
-                style: const TextStyle(color: Colors.green)),
-            Text('Incorrect Answers: $wrong',
-                style: const TextStyle(color: Colors.red)),
-            Text('Unanswered: $unanswered',
-                style: const TextStyle(color: Colors.grey)),
-            const SizedBox(height: AppSpacing.sm),
-            Text('Time Spent: ${timeUsed ~/ 60}m ${timeUsed % 60}s'),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.of(context).pop(); // Close dialog
-              setState(() {
-                _submittedCurrent = true;
-              });
-            },
-            child: const Text('Review Answers'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.of(context).pop(); // Close dialog
-              Navigator.of(context).pop(); // Exit practice session
-            },
-            child: const Text('Return to Setup'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      _finishing = false;
+    }
   }
 
   @override

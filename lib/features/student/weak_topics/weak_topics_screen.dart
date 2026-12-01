@@ -56,23 +56,35 @@ class _WeakTopicsScreenState extends State<WeakTopicsScreen> {
     }
   }
 
-  void _startWeakTopicPractice() {
+  Future<void> _startWeakTopicPractice() async {
     if (_weakTopics.isEmpty) return;
 
     final questionProvider = context.read<QuestionProvider>();
-    final weakQuestionIds = _weakTopics.map((w) => w.questionId).toSet();
-    final questionsToPractice = questionProvider.questions
-        .where((q) => weakQuestionIds.contains(q.id))
+    if (questionProvider.allQuestionsByCategory.isEmpty) {
+      await questionProvider.loadAllQuestions(activeOnly: false);
+      if (!mounted) return;
+    }
+
+    final unmastered = _weakTopics.where((w) => !w.mastered).toList();
+    final targetIds = (unmastered.isNotEmpty ? unmastered : _weakTopics)
+        .map((w) => w.questionId)
+        .toSet();
+    final allQuestions = questionProvider.allQuestionsByCategory.values
+        .expand((list) => list)
         .toList();
+    final questionsToPractice =
+        allQuestions.where((q) => targetIds.contains(q.id)).toList();
 
     if (questionsToPractice.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No question records found matching your weak topics.')),
+        const SnackBar(
+          content: Text('No question records found matching your weak topics.'),
+        ),
       );
       return;
     }
 
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => PracticeSessionScreen(
           questions: questionsToPractice,
@@ -80,6 +92,9 @@ class _WeakTopicsScreenState extends State<WeakTopicsScreen> {
         ),
       ),
     );
+    if (mounted) {
+      await _loadWeakTopics();
+    }
   }
 
   @override

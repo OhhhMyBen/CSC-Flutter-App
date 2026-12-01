@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:csc_app/core/errors/app_exception.dart';
 import 'package:csc_app/models/registration_request.dart';
 import 'package:csc_app/models/exam_session_history_model.dart';
+import 'package:csc_app/models/question_model.dart';
 import 'package:csc_app/models/user_model.dart';
 import 'package:csc_app/providers/auth_provider.dart';
 import 'package:csc_app/repositories/auth_repository.dart';
@@ -100,6 +101,13 @@ class FakeUserRepository implements UserRepository {
     required List<String> completedQuestionIds,
     required List<Map<String, dynamic>> weakQuestions,
     required ExamSessionHistoryModel historySession,
+  }) async {}
+
+  @override
+  Future<void> recordWeakTopicOutcomes({
+    required String uid,
+    required List<QuestionModel> questions,
+    required Map<String, String> userAnswers,
   }) async {}
 }
 

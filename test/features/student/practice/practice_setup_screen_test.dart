@@ -154,6 +154,13 @@ class _FakeUserRepository implements UserRepository {
     required List<Map<String, dynamic>> weakQuestions,
     required dynamic historySession,
   }) async {}
+
+  @override
+  Future<void> recordWeakTopicOutcomes({
+    required String uid,
+    required List<QuestionModel> questions,
+    required Map<String, String> userAnswers,
+  }) async {}
 }
 
 void main() {

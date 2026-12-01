@@ -9,6 +9,7 @@ import '../../../models/exam_result_model.dart';
 import '../../../models/exam_session_model.dart';
 import '../../../models/question_model.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../repositories/user_repository.dart';
 import '../../../services/firebase_database_service.dart';
 import '../../../services/local_storage_service.dart';
 import '../../../widgets/report_question_dialog.dart';
@@ -196,10 +197,18 @@ class _MockExamScreenState extends State<MockExamScreen> {
       answers: answerDetails,
     );
 
-    // Save exam result to database
+    // Save exam result, weak topics, and spaced repetition schedules to database
     try {
       final db = context.read<FirebaseDatabaseService>();
+      final userRepo = context.read<UserRepository>();
       await db.set(FirebasePaths.examResult(result.id), result.toMap());
+      if (uid != 'anonymous') {
+        await userRepo.recordWeakTopicOutcomes(
+          uid: uid,
+          questions: widget.questions,
+          userAnswers: _answers,
+        );
+      }
       await LocalStorageService.instance.clearExamSession(uid);
     } catch (_) {
       // Non-blocking fallback
