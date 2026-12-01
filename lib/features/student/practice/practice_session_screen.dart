@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../app/constants/firebase_paths.dart';
+import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/utils/id_generator.dart';
 import '../../../models/exam_session_history_model.dart';
@@ -433,22 +434,32 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
                       final isSelected = selectedChoice == choiceKey;
                       final isCorrect = choiceKey.trim().toUpperCase() ==
                           q.correctAnswer.trim().toUpperCase();
+                      final correctColor = AppColors.correct(context);
+                      final wrongColor = AppColors.wrong(context);
 
                       Color? tileColor;
+                      Color borderColor = theme.dividerColor;
+                      double borderWidth = 1;
                       IconData icon = Icons.radio_button_unchecked;
                       Color iconColor = theme.hintColor;
 
                       if (_submittedCurrent) {
                         if (isCorrect) {
-                          tileColor = Colors.green.shade50;
+                          tileColor = correctColor.withValues(alpha: 0.16);
+                          borderColor = correctColor;
+                          borderWidth = 2;
                           icon = Icons.check_circle;
-                          iconColor = Colors.green;
+                          iconColor = correctColor;
                         } else if (isSelected) {
-                          tileColor = Colors.red.shade50;
+                          tileColor = wrongColor.withValues(alpha: 0.16);
+                          borderColor = wrongColor;
+                          borderWidth = 2;
                           icon = Icons.cancel;
-                          iconColor = Colors.red;
+                          iconColor = wrongColor;
                         }
                       } else if (isSelected) {
+                        borderColor = theme.colorScheme.primary;
+                        borderWidth = 2;
                         icon = Icons.radio_button_checked;
                         iconColor = theme.colorScheme.primary;
                       }
@@ -458,10 +469,8 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
                         decoration: BoxDecoration(
                           color: tileColor,
                           border: Border.all(
-                            color: isSelected
-                                ? theme.colorScheme.primary
-                                : theme.dividerColor,
-                            width: isSelected ? 2 : 1,
+                            color: borderColor,
+                            width: borderWidth,
                           ),
                           borderRadius: BorderRadius.circular(8),
                         ),
@@ -470,7 +479,8 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
                           title: Text(
                             '$choiceKey) $choiceText',
                             style: TextStyle(
-                              fontWeight: isSelected
+                              color: theme.colorScheme.onSurface,
+                              fontWeight: isSelected || (_submittedCurrent && isCorrect)
                                   ? FontWeight.bold
                                   : FontWeight.normal,
                             ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../models/exam_result_model.dart';
 import '../../../models/question_model.dart';
@@ -287,19 +288,27 @@ class _MockExamResultScreenState extends State<MockExamResultScreen> {
                       final choiceText = entry.value;
                       final isAnswerKey = choiceKey.trim().toUpperCase() == q.correctAnswer.trim().toUpperCase();
                       final isUserChoice = choiceKey.trim().toUpperCase() == selectedChoice.trim().toUpperCase();
+                      final correctColor = AppColors.correct(context);
+                      final wrongColor = AppColors.wrong(context);
 
                       Color? bg;
+                      Color borderColor = theme.dividerColor;
+                      double borderWidth = 1;
                       IconData icon = Icons.circle_outlined;
-                      Color iconColor = Colors.grey;
+                      Color iconColor = theme.hintColor;
 
                       if (isAnswerKey) {
-                        bg = Colors.green.shade50;
+                        bg = correctColor.withValues(alpha: 0.16);
+                        borderColor = correctColor;
+                        borderWidth = 2;
                         icon = Icons.check_circle;
-                        iconColor = Colors.green;
+                        iconColor = correctColor;
                       } else if (isUserChoice) {
-                        bg = Colors.red.shade50;
+                        bg = wrongColor.withValues(alpha: 0.16);
+                        borderColor = wrongColor;
+                        borderWidth = 2;
                         icon = Icons.cancel;
-                        iconColor = Colors.red;
+                        iconColor = wrongColor;
                       }
 
                       return Container(
@@ -307,14 +316,22 @@ class _MockExamResultScreenState extends State<MockExamResultScreen> {
                         decoration: BoxDecoration(
                           color: bg,
                           border: Border.all(
-                            color: isAnswerKey ? Colors.green : (isUserChoice ? Colors.red : theme.dividerColor),
-                            width: (isAnswerKey || isUserChoice) ? 2 : 1,
+                            color: borderColor,
+                            width: borderWidth,
                           ),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: ListTile(
                           leading: Icon(icon, color: iconColor),
-                          title: Text('$choiceKey) $choiceText'),
+                          title: Text(
+                            '$choiceKey) $choiceText',
+                            style: TextStyle(
+                              color: theme.colorScheme.onSurface,
+                              fontWeight: (isAnswerKey || isUserChoice)
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
+                            ),
+                          ),
                         ),
                       );
                     }),
