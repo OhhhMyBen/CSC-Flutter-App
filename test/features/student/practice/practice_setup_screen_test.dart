@@ -257,4 +257,72 @@ void main() {
     expect(find.text('Resume Session'), findsOneWidget);
     expect(find.text('Start Practice Session'), findsOneWidget);
   });
+
+  testWidgets(
+      'Question count dropdown offers 10, 20, 30, Custom and enforces database limit',
+      (tester) async {
+    final qRepo = _FakeQuestionRepository();
+    qRepo.questions = List.generate(
+      35,
+      (i) => QuestionModel.fromMap({
+        'id': 'GI${i + 1}',
+        'category': 'General Information',
+        'subcategory': 'Constitution',
+        'question': 'Question ${i + 1}?',
+        'choices': {'A': 'Opt A', 'B': 'Opt B', 'C': 'Opt C', 'D': 'Opt D'},
+        'correctAnswer': 'A',
+      }),
+    );
+    final qProvider = QuestionProvider(questionRepository: qRepo);
+    final aProvider = AuthProvider(
+      authRepository: _FakeAuthRepository(),
+      userRepository: _FakeUserRepository(),
+    );
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<QuestionProvider>.value(value: qProvider),
+          ChangeNotifierProvider<AuthProvider>.value(value: aProvider),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const PracticeSetupScreen(),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('Number of Questions'), findsOneWidget);
+    expect(find.text('10 Questions'), findsOneWidget);
+
+    // Open the Number of Questions dropdown
+    await tester.tap(find.text('10 Questions'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('20 Questions'), findsOneWidget);
+    expect(find.text('30 Questions'), findsOneWidget);
+    expect(find.text('Custom'), findsOneWidget);
+
+    // Select Custom
+    await tester.tap(find.text('Custom').last);
+    await tester.pumpAndSettle();
+
+    final customField = find.widgetWithText(TextFormField, 'Custom Number of Questions');
+    expect(customField, findsOneWidget);
+
+    // Non-digits and numbers > 35 are rejected by the input formatter
+    await tester.enterText(customField, 'abc');
+    await tester.pump();
+    expect(tester.widget<TextFormField>(customField).controller?.text, isEmpty);
+
+    await tester.enterText(customField, '36');
+    await tester.pump();
+    expect(tester.widget<TextFormField>(customField).controller?.text, isEmpty);
+
+    await tester.enterText(customField, '25');
+    await tester.pump();
+    expect(tester.widget<TextFormField>(customField).controller?.text, '25');
+  });
 }

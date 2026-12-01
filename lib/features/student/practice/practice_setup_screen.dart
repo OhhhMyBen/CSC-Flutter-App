@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:quickalert/quickalert.dart';
 
@@ -19,13 +20,24 @@ class PracticeSetupScreen extends StatefulWidget {
 }
 
 class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
+  static const List<int> _presetQuestionCounts = [10, 20, 30];
+  static const int _customCountOption = -1;
+
   String? _selectedCategory; // null = All Categories
   String? _selectedSubcategory; // null = All Subcategories
   int _questionCount = 10;
+  int _selectedCountOption = 10;
+  final TextEditingController _customCountController = TextEditingController();
   bool _shuffle = true;
   ExamSessionModel? _savedSession;
   bool _loadingSaved = true;
   bool _startingPractice = false;
+
+  @override
+  void dispose() {
+    _customCountController.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -92,15 +104,60 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
     return list.length;
   }
 
-  int _questionCountLimit(
+  List<int> _availablePresets(int availableCount) {
+    if (availableCount <= 0) return _presetQuestionCounts;
+    return _presetQuestionCounts.where((n) => n <= availableCount).toList();
+  }
+
+  int _effectiveDropdownOption(int availableCount) {
+    if (_selectedCountOption == _customCountOption) {
+      return _customCountOption;
+    }
+    final presets = _availablePresets(availableCount);
+    if (presets.contains(_selectedCountOption)) {
+      return _selectedCountOption;
+    }
+    return _customCountOption;
+  }
+
+  void _syncCountForSelection(
     QuestionProvider provider,
     String? category,
     String? subcategory,
   ) {
     final available =
         _availableQuestionCount(provider, category, subcategory);
-    if (available <= 0) return 1;
-    return available.clamp(1, 50).toInt();
+    if (available <= 0) return;
+
+    if (_selectedCountOption != _customCountOption &&
+        _selectedCountOption <= available) {
+      _questionCount = _selectedCountOption;
+      return;
+    }
+
+    // Selected preset exceeds available questions or custom mode is active.
+    _selectedCountOption = _customCountOption;
+    final clamped = _questionCount.clamp(1, available).toInt();
+    _questionCount = clamped;
+    _customCountController.text = '$clamped';
+  }
+
+  String? _customCountError(int availableCount) {
+    if (_effectiveDropdownOption(availableCount) != _customCountOption) {
+      return null;
+    }
+    final raw = _customCountController.text.trim();
+    if (raw.isEmpty) {
+      return 'Enter a number between 1 and $availableCount';
+    }
+    final parsed = int.tryParse(raw);
+    if (parsed == null || parsed < 1) {
+      return 'Must be at least 1';
+    }
+    if (availableCount > 0 && parsed > availableCount) {
+      return 'Cannot exceed $availableCount available questions';
+    }
+    return null;
   }
 
   Future<void> _startPractice() async {
@@ -159,7 +216,25 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
       final list = List<QuestionModel>.from(available);
       if (_shuffle) list.shuffle();
 
-      final count = _questionCount.clamp(1, list.length).toInt();
+      final isCustom =
+          _effectiveDropdownOption(available.length) == _customCountOption;
+      final requestedCount = isCustom
+          ? (int.tryParse(_customCountController.text.trim()) ?? 0)
+          : _selectedCountOption;
+      if (requestedCount < 1 || requestedCount > list.length) {
+        await QuickAlert.show(
+          context: context,
+          type: QuickAlertType.warning,
+          title: 'Invalid Question Count',
+          text:
+              'Please enter a number of questions between 1 and ${list.length}.',
+          confirmBtnText: 'Okay',
+          confirmBtnColor: Theme.of(context).colorScheme.primary,
+        );
+        return;
+      }
+
+      final count = requestedCount.clamp(1, list.length).toInt();
       final selectedQuestions = list.take(count).toList();
 
       setState(() => _startingPractice = false);
@@ -244,13 +319,20 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
       _selectedCategory,
       _selectedSubcategory,
     );
-    final questionCountLimit = _questionCountLimit(
-      questionProvider,
-      _selectedCategory,
-      _selectedSubcategory,
-    );
-    final displayedQuestionCount =
-        _questionCount.clamp(1, questionCountLimit).toInt();
+    final availablePresets = _availablePresets(availableQuestionCount);
+    final activeCountOption = _effectiveDropdownOption(availableQuestionCount);
+    final isCustomCount = activeCountOption == _customCountOption;
+    if (isCustomCount &&
+        _customCountController.text.isEmpty &&
+        availableQuestionCount > 0 &&
+        _selectedCountOption != _customCountOption) {
+      final fallback = _questionCount.clamp(1, availableQuestionCount).toInt();
+      _customCountController.text = '$fallback';
+    }
+    final customError = _customCountError(availableQuestionCount);
+    final canStart = !_startingPractice &&
+        availableQuestionCount > 0 &&
+        customError == null;
 
     return Scaffold(
       appBar: AppBar(
@@ -392,9 +474,7 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
                   onChanged: (val) => setState(() {
                     _selectedCategory = val;
                     _selectedSubcategory = null;
-                    _questionCount = _questionCount
-                        .clamp(1, _questionCountLimit(questionProvider, val, null))
-                        .toInt();
+                    _syncCountForSelection(questionProvider, val, null);
                   }),
                 ),
                 if (subcategories.isNotEmpty) ...[
@@ -422,34 +502,88 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
                     ],
                     onChanged: (val) => setState(() {
                       _selectedSubcategory = val;
-                      _questionCount = _questionCount
-                          .clamp(
-                              1,
-                              _questionCountLimit(
-                                  questionProvider, _selectedCategory, val))
-                          .toInt();
+                      _syncCountForSelection(
+                          questionProvider, _selectedCategory, val);
                     }),
                   ),
                 ],
                 const SizedBox(height: AppSpacing.lg),
 
-                // Question Count Slider
-                Text(
-                  'Number of Questions: $displayedQuestionCount'
-                  '${questionProvider.isLoading ? '' : ' (up to $availableQuestionCount available)'}',
-                  style: theme.textTheme.titleMedium,
-                ),
-                Slider(
-                  value: displayedQuestionCount.toDouble(),
-                  min: 1,
-                  max: questionCountLimit.toDouble(),
-                  divisions:
-                      questionCountLimit > 1 ? questionCountLimit - 1 : null,
-                  label: '$displayedQuestionCount Questions',
-                  onChanged: (val) => setState(
-                    () => _questionCount = val.round(),
+                // Question Count Dropdown & Optional Custom Input
+                DropdownButtonFormField<int>(
+                  key: ValueKey('count_dropdown_$activeCountOption'),
+                  initialValue: activeCountOption,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'Number of Questions',
+                    helperText: questionProvider.isLoading
+                        ? 'Loading available questions...'
+                        : 'Up to $availableQuestionCount available',
+                    prefixIcon: const Icon(Icons.format_list_numbered),
+                    border: const OutlineInputBorder(),
                   ),
+                  items: [
+                    ...availablePresets.map(
+                      (count) => DropdownMenuItem<int>(
+                        value: count,
+                        child: Text('$count Questions'),
+                      ),
+                    ),
+                    const DropdownMenuItem<int>(
+                      value: _customCountOption,
+                      child: Text('Custom'),
+                    ),
+                  ],
+                  onChanged: (val) {
+                    if (val == null) return;
+                    setState(() {
+                      _selectedCountOption = val;
+                      if (val == _customCountOption) {
+                        final initialCustom = availableQuestionCount > 0
+                            ? _questionCount
+                                .clamp(1, availableQuestionCount)
+                                .toInt()
+                            : _questionCount;
+                        _questionCount = initialCustom;
+                        _customCountController.text = '$initialCustom';
+                      } else {
+                        _questionCount = val;
+                      }
+                    });
+                  },
                 ),
+                if (isCustomCount) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  TextFormField(
+                    controller: _customCountController,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      _MaxIntInputFormatter(
+                        max: availableQuestionCount > 0
+                            ? availableQuestionCount
+                            : null,
+                      ),
+                    ],
+                    decoration: InputDecoration(
+                      labelText: 'Custom Number of Questions',
+                      hintText: availableQuestionCount > 0
+                          ? 'Enter 1 - $availableQuestionCount'
+                          : 'Enter number of questions',
+                      errorText: availableQuestionCount > 0 ? customError : null,
+                      prefixIcon: const Icon(Icons.edit_outlined),
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (value) {
+                      setState(() {
+                        final parsed = int.tryParse(value.trim());
+                        if (parsed != null && parsed >= 1) {
+                          _questionCount = parsed;
+                        }
+                      });
+                    },
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.md),
 
                 // Shuffle Switch
@@ -478,9 +612,7 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
                         : 'Start Practice Session',
                     style: const TextStyle(fontSize: 16),
                   ),
-                  onPressed: (_startingPractice || availableQuestionCount == 0)
-                      ? null
-                      : _startPractice,
+                  onPressed: canStart ? _startPractice : null,
                 ),
               ],
             ),
@@ -488,5 +620,28 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
         ),
       ),
     );
+  }
+}
+
+/// Restricts numeric text input to integers no greater than [max].
+class _MaxIntInputFormatter extends TextInputFormatter {
+  const _MaxIntInputFormatter({required this.max});
+
+  final int? max;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text;
+    if (text.isEmpty) return newValue;
+    final parsed = int.tryParse(text);
+    if (parsed == null) return oldValue;
+    final limit = max;
+    if (limit != null && parsed > limit) {
+      return oldValue;
+    }
+    return newValue;
   }
 }
