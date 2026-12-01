@@ -5,6 +5,7 @@ import '../../../app/constants/firebase_paths.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/utils/id_generator.dart';
+import '../../../models/exam_result_model.dart';
 import '../../../models/exam_session_history_model.dart';
 import '../../../models/exam_session_model.dart';
 import '../../../models/question_model.dart';
@@ -58,7 +59,11 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
       _userAnswers = {};
       _startedAt = DateTime.now().toUtc();
     }
-    _flagged = {};
+    try {
+      _flagged = LocalStorageService.instance.getBookmarkedQuestionIds();
+    } catch (_) {
+      _flagged = {};
+    }
     if (_currentIndex < widget.questions.length) {
       final currentId = widget.questions[_currentIndex].id;
       _submittedCurrent = _userAnswers.containsKey(currentId);
@@ -76,15 +81,25 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
     _saveProgress();
   }
 
-  void _toggleFlag() {
+  Future<void> _toggleFlag() async {
     final qId = _currentQuestion.id;
-    setState(() {
-      if (_flagged.contains(qId)) {
-        _flagged.remove(qId);
-      } else {
-        _flagged.add(qId);
+    try {
+      final updated =
+          await LocalStorageService.instance.toggleBookmarkedQuestion(qId);
+      if (mounted) {
+        setState(() => _flagged = updated);
       }
-    });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          if (_flagged.contains(qId)) {
+            _flagged.remove(qId);
+          } else {
+            _flagged.add(qId);
+          }
+        });
+      }
+    }
   }
 
   Future<void> _saveProgress() async {
@@ -216,6 +231,29 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
       final timeUsed = DateTime.now().toUtc().difference(_startedAt).inSeconds;
 
       final sessionId = widget.initialSession?.sessionId ?? IdGenerator.uuid();
+      final answerDetails = <String, AnswerDetail>{
+        for (final q in widget.questions)
+          q.id: AnswerDetail(
+            selected: _userAnswers[q.id] ?? '',
+            correct: (_userAnswers[q.id]?.trim().isNotEmpty ?? false) &&
+                q.isCorrect(_userAnswers[q.id]!.trim()),
+          ),
+      };
+      final practiceResult = ExamResultModel(
+        id: sessionId,
+        userId: uid.isEmpty ? 'anonymous' : uid,
+        mode: ExamMode.practice,
+        category: widget.category,
+        totalQuestions: total,
+        correctAnswers: correct,
+        wrongAnswers: wrong,
+        unanswered: unanswered,
+        accuracy: accuracy,
+        startedAt: _startedAt,
+        completedAt: DateTime.now().toUtc(),
+        timeUsedSeconds: timeUsed,
+        answers: answerDetails,
+      );
       final historySession = ExamSessionHistoryModel(
         sessionId: sessionId,
         userIdentifier: userIdent,
@@ -228,8 +266,14 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
         questionsTracked: trackedQuestions,
       );
 
-      // Save to Firebase database, weak topics, spaced repetition & user progress
+      // Save to Firebase database, examResults (for analytics), weak topics & spaced repetition
       try {
+        if (dbService != null && uid.isNotEmpty && uid != 'anonymous') {
+          await dbService.set(
+            FirebasePaths.examResult(practiceResult.id),
+            practiceResult.toMap(),
+          );
+        }
         if (userRepo != null && uid.isNotEmpty && uid != 'anonymous') {
           final userKey = await userRepo.resolveUserKey(
             uid,

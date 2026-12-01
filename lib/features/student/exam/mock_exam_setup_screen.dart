@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../app/constants/firebase_paths.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../core/helpers/map_parsing.dart';
+import '../../../core/helpers/question_selector.dart';
 import '../../../models/exam_session_model.dart';
 import '../../../models/question_model.dart';
+import '../../../models/review_schedule_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/question_provider.dart';
+import '../../../services/firebase_database_service.dart';
 import '../../../services/local_storage_service.dart';
 import 'mock_exam_screen.dart';
 
@@ -50,9 +55,15 @@ class _MockExamSetupScreenState extends State<MockExamSetupScreen> {
     setState(() => _loadingSaved = false);
   }
 
-  void _startExam() {
+  Future<void> _startExam() async {
     final questionProvider = context.read<QuestionProvider>();
-    final available = List<QuestionModel>.from(questionProvider.questions);
+    if (questionProvider.allQuestionsByCategory.isEmpty) {
+      await questionProvider.loadAllQuestions(activeOnly: false);
+      if (!mounted) return;
+    }
+    final available = questionProvider.allQuestionsByCategory.values
+        .expand((list) => list)
+        .toList();
 
     if (available.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -64,11 +75,49 @@ class _MockExamSetupScreenState extends State<MockExamSetupScreen> {
       return;
     }
 
-    available.shuffle();
     final count = _selectedPreset.questionCount > available.length
         ? available.length
         : _selectedPreset.questionCount;
-    final examQuestions = available.take(count).toList();
+
+    Set<String> completedIds = const {};
+    Set<String> weakTopicIds = const {};
+    Map<String, ReviewScheduleModel> reviewSchedules = const {};
+    final uid = context.read<AuthProvider>().user?.id;
+    if (uid != null && uid.isNotEmpty && uid != 'anonymous') {
+      try {
+        final db = context.read<FirebaseDatabaseService>();
+        final completedMap =
+            await db.getMap('${FirebasePaths.user(uid)}/completed_questions');
+        if (completedMap != null) {
+          completedIds = completedMap.keys.toSet();
+        }
+        final weakMap = await db.getMap(FirebasePaths.weakTopicsOf(uid));
+        if (weakMap != null) {
+          weakTopicIds = weakMap.keys.toSet();
+        }
+        final schedMap =
+            await db.getMap('${FirebasePaths.reviewSchedules}/$uid');
+        if (schedMap != null) {
+          reviewSchedules = {
+            for (final entry in schedMap.entries)
+              entry.key: ReviewScheduleModel.fromMap(
+                toStringMap(entry.value),
+                id: entry.key,
+              ),
+          };
+        }
+      } catch (_) {}
+    }
+    if (!mounted) return;
+
+    final examQuestions = QuestionSelector.select(
+      available: available,
+      count: count,
+      completedIds: completedIds,
+      weakTopicIds: weakTopicIds,
+      reviewSchedules: reviewSchedules,
+      shuffle: true,
+    );
 
     Navigator.of(context).push(
       MaterialPageRoute(

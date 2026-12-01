@@ -1,6 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
 
-import '../app/constants/app_constants.dart';
 import '../app/constants/firebase_paths.dart';
 import '../core/extensions/date_time_extensions.dart';
 import '../core/helpers/app_logger.dart';
@@ -306,11 +305,9 @@ class FirebaseUserRepository implements UserRepository {
           updates['${FirebasePaths.reviewSchedules}/$uid/${q.id}'] =
               currentSchedule.afterReview(correct: false, now: now).toMap();
         } else {
+          // Once answered correctly, remove from weak topics.
           if (rawWeak.isNotEmpty) {
-            final currentWeak = WeakTopicModel.fromMap(rawWeak, id: q.id);
-            updates[FirebasePaths.weakTopic(uid, q.id)] = currentWeak
-                .recordCorrect(threshold: AppConstants.masteryThreshold)
-                .toMap();
+            updates[FirebasePaths.weakTopic(uid, q.id)] = null;
           }
           if (rawSchedule.isNotEmpty) {
             final currentSchedule =
@@ -319,6 +316,7 @@ class FirebaseUserRepository implements UserRepository {
                 currentSchedule.afterReview(correct: true, now: now).toMap();
           }
         }
+        updates['${FirebasePaths.user(uid)}/completed_questions/${q.id}'] = true;
       }
 
       if (updates.isNotEmpty) {

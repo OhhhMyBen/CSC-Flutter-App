@@ -3,11 +3,16 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:quickalert/quickalert.dart';
 
+import '../../../app/constants/firebase_paths.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../core/helpers/map_parsing.dart';
+import '../../../core/helpers/question_selector.dart';
 import '../../../models/exam_session_model.dart';
 import '../../../models/question_model.dart';
+import '../../../models/review_schedule_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/question_provider.dart';
+import '../../../services/firebase_database_service.dart';
 import '../../../services/local_storage_service.dart';
 import 'practice_session_screen.dart';
 
@@ -214,10 +219,8 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
       }
 
       final list = List<QuestionModel>.from(available);
-      if (_shuffle) list.shuffle();
-
       final isCustom =
-          _effectiveDropdownOption(available.length) == _customCountOption;
+          _effectiveDropdownOption(list.length) == _customCountOption;
       final requestedCount = isCustom
           ? (int.tryParse(_customCountController.text.trim()) ?? 0)
           : _selectedCountOption;
@@ -235,7 +238,48 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
       }
 
       final count = requestedCount.clamp(1, list.length).toInt();
-      final selectedQuestions = list.take(count).toList();
+
+      Set<String> completedIds = const {};
+      Set<String> weakTopicIds = const {};
+      Map<String, ReviewScheduleModel> reviewSchedules = const {};
+      final uid = context.read<AuthProvider>().user?.id;
+      if (uid != null && uid.isNotEmpty && uid != 'anonymous') {
+        try {
+          final db = context.read<FirebaseDatabaseService>();
+          final completedMap =
+              await db.getMap('${FirebasePaths.user(uid)}/completed_questions');
+          if (completedMap != null) {
+            completedIds = completedMap.keys.toSet();
+          }
+          final weakMap = await db.getMap(FirebasePaths.weakTopicsOf(uid));
+          if (weakMap != null) {
+            weakTopicIds = weakMap.keys.toSet();
+          }
+          final schedMap =
+              await db.getMap('${FirebasePaths.reviewSchedules}/$uid');
+          if (schedMap != null) {
+            reviewSchedules = {
+              for (final entry in schedMap.entries)
+                entry.key: ReviewScheduleModel.fromMap(
+                  toStringMap(entry.value),
+                  id: entry.key,
+                ),
+            };
+          }
+        } catch (_) {
+          // Non-blocking fallback to default selection
+        }
+      }
+      if (!mounted) return;
+
+      final selectedQuestions = QuestionSelector.select(
+        available: list,
+        count: count,
+        completedIds: completedIds,
+        weakTopicIds: weakTopicIds,
+        reviewSchedules: reviewSchedules,
+        shuffle: _shuffle,
+      );
 
       setState(() => _startingPractice = false);
       Navigator.of(context).push(

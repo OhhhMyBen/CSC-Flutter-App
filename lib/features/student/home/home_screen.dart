@@ -4,8 +4,10 @@ import 'package:provider/provider.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../models/user_model.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../services/local_storage_service.dart';
 import '../../admin/admin_dashboard_screen.dart';
 import '../analytics/analytics_screen.dart';
+import '../bookmarks/bookmarked_questions_screen.dart';
 import '../exam/mock_exam_setup_screen.dart';
 import '../practice/practice_setup_screen.dart';
 import '../settings/settings_screen.dart';
@@ -191,6 +193,9 @@ class HomeScreen extends StatelessWidget {
                     MaterialPageRoute(builder: (_) => const AnalyticsScreen()),
                   ),
                 ),
+                const SizedBox(height: AppSpacing.sm),
+
+                const _BookmarkFeatureCard(),
               ],
             ),
           ),
@@ -230,6 +235,53 @@ class _FeatureCard extends StatelessWidget {
         trailing: const Icon(Icons.arrow_forward_ios, size: 16),
         onTap: onTap,
       ),
+    );
+  }
+}
+
+class _BookmarkFeatureCard extends StatefulWidget {
+  const _BookmarkFeatureCard();
+
+  @override
+  State<_BookmarkFeatureCard> createState() => _BookmarkFeatureCardState();
+}
+
+class _BookmarkFeatureCardState extends State<_BookmarkFeatureCard> {
+  int _count = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshCount();
+  }
+
+  void _refreshCount() {
+    try {
+      _count = LocalStorageService.instance.getBookmarkedQuestionIds().length;
+    } catch (_) {
+      _count = 0;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitle = _count > 0
+        ? '$_count saved question${_count == 1 ? '' : 's'} ready to review'
+        : 'View and practice your saved questions';
+
+    return _FeatureCard(
+      title: 'Bookmarked Questions',
+      subtitle: subtitle,
+      icon: Icons.bookmarks_outlined,
+      color: Colors.amber.shade800,
+      onTap: () async {
+        await Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const BookmarkedQuestionsScreen()),
+        );
+        if (mounted) {
+          setState(_refreshCount);
+        }
+      },
     );
   }
 }
