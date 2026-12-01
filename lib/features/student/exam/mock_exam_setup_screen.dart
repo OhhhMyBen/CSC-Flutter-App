@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../app/constants/firebase_paths.dart';
@@ -17,7 +18,8 @@ import 'mock_exam_screen.dart';
 enum MockExamPreset {
   fullCsc('Official CSC Simulation', 170, 190), // 170 Qs, 190 min (3h 10m)
   standard('Standard Mock Exam', 50, 60),      // 50 Qs, 60 min
-  quick('Quick Timed Exam', 20, 25);           // 20 Qs, 25 min
+  quick('Quick Timed Exam', 20, 25),           // 20 Qs, 25 min
+  custom('Custom Mock Exam', 20, 25);          // User-defined question count
 
   const MockExamPreset(this.title, this.questionCount, this.durationMinutes);
   final String title;
@@ -34,7 +36,14 @@ class MockExamSetupScreen extends StatefulWidget {
 }
 
 class _MockExamSetupScreenState extends State<MockExamSetupScreen> {
+  static const List<int> _timePressureOptions = [10, 15, 20, 30];
+
   MockExamPreset _selectedPreset = MockExamPreset.standard;
+  String? _selectedCategory; // null = All Categories
+  final TextEditingController _customCountController =
+      TextEditingController(text: '20');
+  bool _timePressure = false;
+  int _secondsPerQuestion = 10;
   ExamSessionModel? _savedExam;
   bool _loadingSaved = true;
 
@@ -42,6 +51,48 @@ class _MockExamSetupScreenState extends State<MockExamSetupScreen> {
   void initState() {
     super.initState();
     _checkSavedExam();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final provider = context.read<QuestionProvider>();
+      if (provider.allQuestionsByCategory.isEmpty) {
+        provider.loadAllQuestions(activeOnly: false);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _customCountController.dispose();
+    super.dispose();
+  }
+
+  List<QuestionModel> _filteredQuestions(QuestionProvider provider) {
+    if (_selectedCategory == null || _selectedCategory!.isEmpty) {
+      return provider.allQuestionsByCategory.values
+          .expand((list) => list)
+          .toList();
+    }
+    return List<QuestionModel>.from(
+      provider.allQuestionsByCategory[_selectedCategory] ?? const [],
+    );
+  }
+
+  String? _customCountError(int availableCount) {
+    if (_selectedPreset != MockExamPreset.custom || availableCount <= 0) {
+      return null;
+    }
+    final raw = _customCountController.text.trim();
+    if (raw.isEmpty) {
+      return 'Enter a number between 1 and $availableCount';
+    }
+    final parsed = int.tryParse(raw);
+    if (parsed == null || parsed < 1) {
+      return 'Must be at least 1';
+    }
+    if (parsed > availableCount) {
+      return 'Cannot exceed $availableCount available questions';
+    }
+    return null;
   }
 
   Future<void> _checkSavedExam() async {
@@ -61,23 +112,39 @@ class _MockExamSetupScreenState extends State<MockExamSetupScreen> {
       await questionProvider.loadAllQuestions(activeOnly: false);
       if (!mounted) return;
     }
-    final available = questionProvider.allQuestionsByCategory.values
-        .expand((list) => list)
-        .toList();
+    final available = _filteredQuestions(questionProvider);
 
     if (available.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('No exam questions available. Please import questions first.'),
+          content: Text('No exam questions available for the selected category.'),
           backgroundColor: Colors.orange,
         ),
       );
       return;
     }
 
-    final count = _selectedPreset.questionCount > available.length
-        ? available.length
-        : _selectedPreset.questionCount;
+    int desiredCount;
+    if (_selectedPreset == MockExamPreset.custom) {
+      final parsed = int.tryParse(_customCountController.text.trim()) ?? 0;
+      if (parsed < 1 || parsed > available.length) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Please enter between 1 and ${available.length} questions.'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+        return;
+      }
+      desiredCount = parsed;
+    } else {
+      desiredCount = _selectedPreset.questionCount;
+    }
+
+    final count = desiredCount > available.length ? available.length : desiredCount;
+    final durationMinutes = _selectedPreset == MockExamPreset.custom
+        ? (count * 1.2).ceil().clamp(1, 240).toInt()
+        : _selectedPreset.durationMinutes;
 
     Set<String> completedIds = const {};
     Set<String> weakTopicIds = const {};
@@ -124,6 +191,9 @@ class _MockExamSetupScreenState extends State<MockExamSetupScreen> {
         builder: (_) => MockExamScreen(
           questions: examQuestions,
           preset: _selectedPreset,
+          categoryLabel: _selectedCategory ?? _selectedPreset.title,
+          durationMinutes: durationMinutes,
+          secondsPerQuestion: _timePressure ? _secondsPerQuestion : null,
         ),
       ),
     );
@@ -160,6 +230,12 @@ class _MockExamSetupScreenState extends State<MockExamSetupScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final questionProvider = context.watch<QuestionProvider>();
+    final categories = questionProvider.allQuestionsByCategory.keys.toList()
+      ..sort();
+    final availableCount = _filteredQuestions(questionProvider).length;
+    final customError = _customCountError(availableCount);
+    final canStart = availableCount > 0 && customError == null;
 
     return Scaffold(
       appBar: AppBar(
@@ -238,11 +314,50 @@ class _MockExamSetupScreenState extends State<MockExamSetupScreen> {
                   'Simulate official Civil Service Examination conditions under strict time constraints.',
                   style: theme.textTheme.bodyMedium?.copyWith(color: theme.hintColor),
                 ),
+                const SizedBox(height: AppSpacing.md),
+
+                if (questionProvider.isLoading) const LinearProgressIndicator(),
+                DropdownButtonFormField<String?>(
+                  initialValue: _selectedCategory,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'Select Category',
+                    helperText: questionProvider.isLoading
+                        ? 'Loading questions...'
+                        : '$availableCount question${availableCount == 1 ? '' : 's'} available',
+                    prefixIcon: const Icon(Icons.category_outlined),
+                    border: const OutlineInputBorder(),
+                  ),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('All Categories'),
+                    ),
+                    ...categories.map(
+                      (cat) => DropdownMenuItem<String?>(
+                        value: cat,
+                        child: Text(cat),
+                      ),
+                    ),
+                  ],
+                  onChanged: (val) => setState(() {
+                    _selectedCategory = val;
+                    final newMax = _filteredQuestions(questionProvider).length;
+                    final current =
+                        int.tryParse(_customCountController.text.trim());
+                    if (current != null && newMax > 0 && current > newMax) {
+                      _customCountController.text = '$newMax';
+                    }
+                  }),
+                ),
                 const SizedBox(height: AppSpacing.lg),
 
                 // Presets Cards
                 ...MockExamPreset.values.map((preset) {
                   final selected = _selectedPreset == preset;
+                  final subtitleText = preset == MockExamPreset.custom
+                      ? 'Choose how many questions to take (up to $availableCount)'
+                      : '${preset.questionCount} Questions  •  ${preset.durationMinutes} Minutes';
                   return Card(
                     margin: const EdgeInsets.only(bottom: AppSpacing.sm),
                     shape: RoundedRectangleBorder(
@@ -259,7 +374,9 @@ class _MockExamSetupScreenState extends State<MockExamSetupScreen> {
                             ? theme.colorScheme.primary
                             : theme.colorScheme.surfaceContainerHighest,
                         child: Icon(
-                          Icons.assignment_outlined,
+                          preset == MockExamPreset.custom
+                              ? Icons.tune
+                              : Icons.assignment_outlined,
                           color: selected ? Colors.white : theme.iconTheme.color,
                         ),
                       ),
@@ -267,9 +384,7 @@ class _MockExamSetupScreenState extends State<MockExamSetupScreen> {
                         preset.title,
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
-                      subtitle: Text(
-                        '${preset.questionCount} Questions  •  ${preset.durationMinutes} Minutes',
-                      ),
+                      subtitle: Text(subtitleText),
                       trailing: selected
                           ? Icon(Icons.check_circle, color: theme.colorScheme.primary)
                           : null,
@@ -277,6 +392,79 @@ class _MockExamSetupScreenState extends State<MockExamSetupScreen> {
                     ),
                   );
                 }),
+
+                if (_selectedPreset == MockExamPreset.custom) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  TextFormField(
+                    controller: _customCountController,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      _MaxIntInputFormatter(
+                        max: availableCount > 0 ? availableCount : null,
+                      ),
+                    ],
+                    decoration: InputDecoration(
+                      labelText: 'Number of Exam Questions',
+                      hintText: availableCount > 0
+                          ? 'Enter 1 - $availableCount'
+                          : 'Enter number of questions',
+                      errorText: customError,
+                      prefixIcon: const Icon(Icons.format_list_numbered),
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ],
+
+                const SizedBox(height: AppSpacing.md),
+
+                // Time Pressure Mode
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                      vertical: AppSpacing.xs,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            'Time Pressure Mode (${_secondsPerQuestion}s / question)',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: const Text(
+                            'Marks unanswered question wrong when time runs out and moves to the next question.',
+                          ),
+                          value: _timePressure,
+                          onChanged: (val) => setState(() => _timePressure = val),
+                        ),
+                        if (_timePressure) ...[
+                          const SizedBox(height: AppSpacing.xs),
+                          Wrap(
+                            spacing: AppSpacing.xs,
+                            children: _timePressureOptions
+                                .map(
+                                  (sec) => ChoiceChip(
+                                    label: Text('${sec}s'),
+                                    selected: _secondsPerQuestion == sec,
+                                    onSelected: (selected) {
+                                      if (selected) {
+                                        setState(() => _secondsPerQuestion = sec);
+                                      }
+                                    },
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
 
                 const SizedBox(height: AppSpacing.lg),
 
@@ -321,7 +509,7 @@ class _MockExamSetupScreenState extends State<MockExamSetupScreen> {
                   ),
                   icon: const Icon(Icons.timer_outlined),
                   label: const Text('Begin Timed Examination', style: TextStyle(fontSize: 16)),
-                  onPressed: _startExam,
+                  onPressed: canStart ? _startExam : null,
                 ),
               ],
             ),
@@ -329,5 +517,25 @@ class _MockExamSetupScreenState extends State<MockExamSetupScreen> {
         ),
       ),
     );
+  }
+}
+
+class _MaxIntInputFormatter extends TextInputFormatter {
+  const _MaxIntInputFormatter({required this.max});
+
+  final int? max;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text;
+    if (text.isEmpty) return newValue;
+    final parsed = int.tryParse(text);
+    if (parsed == null) return oldValue;
+    final limit = max;
+    if (limit != null && parsed > limit) return oldValue;
+    return newValue;
   }
 }

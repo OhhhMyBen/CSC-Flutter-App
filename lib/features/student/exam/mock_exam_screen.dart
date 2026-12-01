@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../app/constants/firebase_paths.dart';
+import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/utils/id_generator.dart';
 import '../../../models/exam_result_model.dart';
@@ -22,11 +23,17 @@ class MockExamScreen extends StatefulWidget {
     super.key,
     required this.questions,
     required this.preset,
+    this.categoryLabel,
+    this.durationMinutes,
+    this.secondsPerQuestion,
     this.initialSession,
   });
 
   final List<QuestionModel> questions;
   final MockExamPreset preset;
+  final String? categoryLabel;
+  final int? durationMinutes;
+  final int? secondsPerQuestion;
   final ExamSessionModel? initialSession;
 
   @override
@@ -37,11 +44,18 @@ class _MockExamScreenState extends State<MockExamScreen> {
   late int _currentIndex;
   late Map<String, String> _answers; // questionId -> choiceKey
   late Set<String> _flagged;
+  final Set<String> _timedOutIds = <String>{};
   late int _remainingSeconds;
   Timer? _timer;
+  Timer? _feedbackTimer;
   late DateTime _startedAt;
   late final Map<String, List<String>> _shuffledChoiceKeysByQuestion;
   bool _submitting = false;
+  bool _showingFeedback = false;
+
+  bool get _isTimePressure => widget.secondsPerQuestion != null;
+  int get _totalDurationMinutes =>
+      widget.durationMinutes ?? widget.preset.durationMinutes;
 
   @override
   void initState() {
@@ -54,14 +68,20 @@ class _MockExamScreenState extends State<MockExamScreen> {
       _currentIndex = widget.initialSession!.currentIndex;
       _answers = Map<String, String>.from(widget.initialSession!.answers);
       _startedAt = widget.initialSession!.startedAt;
-      final elapsed = DateTime.now().toUtc().difference(_startedAt).inSeconds;
-      final totalSec = widget.preset.durationMinutes * 60;
-      _remainingSeconds = (totalSec - elapsed).clamp(0, totalSec);
+      if (_isTimePressure) {
+        _remainingSeconds = widget.secondsPerQuestion!;
+      } else {
+        final elapsed = DateTime.now().toUtc().difference(_startedAt).inSeconds;
+        final totalSec = _totalDurationMinutes * 60;
+        _remainingSeconds = (totalSec - elapsed).clamp(0, totalSec);
+      }
     } else {
       _currentIndex = 0;
       _answers = {};
       _startedAt = DateTime.now().toUtc();
-      _remainingSeconds = widget.preset.durationMinutes * 60;
+      _remainingSeconds = _isTimePressure
+          ? widget.secondsPerQuestion!
+          : _totalDurationMinutes * 60;
     }
     _flagged = {};
     _startTimer();
@@ -71,28 +91,72 @@ class _MockExamScreenState extends State<MockExamScreen> {
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (_remainingSeconds <= 1) {
-        timer.cancel();
-        _remainingSeconds = 0;
-        _submitExam(autoSubmit: true);
+        if (_isTimePressure) {
+          _handleQuestionTimeUp();
+        } else {
+          timer.cancel();
+          _remainingSeconds = 0;
+          _submitExam(autoSubmit: true);
+        }
       } else {
         setState(() => _remainingSeconds--);
       }
     });
   }
 
+  void _handleQuestionTimeUp() {
+    if (!mounted || _submitting) return;
+    final currentQ = _currentQuestion;
+    if (!_answers.containsKey(currentQ.id)) {
+      _timedOutIds.add(currentQ.id);
+    }
+
+    if (_currentIndex < widget.questions.length - 1) {
+      setState(() {
+        _currentIndex++;
+        _remainingSeconds = widget.secondsPerQuestion!;
+      });
+      _saveProgress();
+    } else {
+      _timer?.cancel();
+      _remainingSeconds = 0;
+      _submitExam(autoSubmit: true);
+    }
+  }
+
   @override
   void dispose() {
     _timer?.cancel();
+    _feedbackTimer?.cancel();
     super.dispose();
   }
 
   QuestionModel get _currentQuestion => widget.questions[_currentIndex];
 
   void _selectChoice(String choiceKey) {
+    if (_showingFeedback || _submitting) return;
     setState(() {
       _answers[_currentQuestion.id] = choiceKey;
+      _showingFeedback = true;
     });
     _saveProgress();
+
+    _feedbackTimer?.cancel();
+    _feedbackTimer = Timer(const Duration(milliseconds: 450), () {
+      if (!mounted || _submitting) return;
+      if (_currentIndex < widget.questions.length - 1) {
+        setState(() {
+          _currentIndex++;
+          _showingFeedback = false;
+          if (_isTimePressure) {
+            _remainingSeconds = widget.secondsPerQuestion!;
+          }
+        });
+      } else {
+        setState(() => _showingFeedback = false);
+        _submitExam(autoSubmit: true);
+      }
+    });
   }
 
   void _toggleFlag() {
@@ -167,7 +231,11 @@ class _MockExamScreenState extends State<MockExamScreen> {
     for (final q in widget.questions) {
       final selected = _answers[q.id];
       if (selected == null || selected.isEmpty) {
-        unanswered++;
+        if (_timedOutIds.contains(q.id)) {
+          wrong++;
+        } else {
+          unanswered++;
+        }
         answerDetails[q.id] = const AnswerDetail(selected: '', correct: false);
       } else {
         final isCorrect =
@@ -183,14 +251,13 @@ class _MockExamScreenState extends State<MockExamScreen> {
 
     final total = widget.questions.length;
     final accuracy = total > 0 ? (correct / total) * 100.0 : 0.0;
-    final totalSec = widget.preset.durationMinutes * 60;
-    final timeUsed = totalSec - _remainingSeconds;
+    final timeUsed = DateTime.now().toUtc().difference(_startedAt).inSeconds;
 
     final result = ExamResultModel(
       id: IdGenerator.uuid(),
       userId: uid,
       mode: ExamMode.mock,
-      category: widget.preset.title,
+      category: widget.categoryLabel ?? widget.preset.title,
       totalQuestions: total,
       correctAnswers: correct,
       wrongAnswers: wrong,
@@ -340,7 +407,9 @@ class _MockExamScreenState extends State<MockExamScreen> {
     final q = _currentQuestion;
     final selectedChoice = _answers[q.id];
     final isFlagged = _flagged.contains(q.id);
-    final timerLow = _remainingSeconds < 300; // less than 5 mins
+    final timerLow = _isTimePressure
+        ? _remainingSeconds <= 3
+        : _remainingSeconds < 300; // less than 5 mins
 
     return PopScope(
       canPop: false,
@@ -380,7 +449,9 @@ class _MockExamScreenState extends State<MockExamScreen> {
               ),
               const SizedBox(width: AppSpacing.xs),
               Text(
-                _formatTimer(_remainingSeconds),
+                _isTimePressure
+                    ? '${_remainingSeconds}s / Q'
+                    : _formatTimer(_remainingSeconds),
                 style: TextStyle(
                   color: timerLow ? Colors.red : null,
                   fontWeight: FontWeight.bold,
@@ -389,11 +460,12 @@ class _MockExamScreenState extends State<MockExamScreen> {
             ],
           ),
           actions: [
-            IconButton(
-              tooltip: 'Question Palette',
-              icon: const Icon(Icons.grid_view),
-              onPressed: _showQuestionPalette,
-            ),
+            if (!_isTimePressure)
+              IconButton(
+                tooltip: 'Question Palette',
+                icon: const Icon(Icons.grid_view),
+                onPressed: _showQuestionPalette,
+              ),
             IconButton(
               tooltip: isFlagged ? 'Unflag Question' : 'Flag Question',
               icon: Icon(
@@ -466,35 +538,62 @@ class _MockExamScreenState extends State<MockExamScreen> {
                           .map((choiceKey) {
                         final choiceText = q.choices[choiceKey]!;
                         final isSelected = selectedChoice == choiceKey;
+                        final isCorrect = q.isCorrect(choiceKey);
+                        final correctColor = AppColors.correct(context);
+                        final wrongColor = AppColors.wrong(context);
+
+                        Color? tileColor;
+                        Color borderColor = theme.dividerColor;
+                        double borderWidth = 1;
+                        IconData icon = Icons.radio_button_unchecked;
+                        Color iconColor = theme.hintColor;
+
+                        if (_showingFeedback) {
+                          if (isCorrect) {
+                            tileColor = correctColor.withValues(alpha: 0.16);
+                            borderColor = correctColor;
+                            borderWidth = 2;
+                            icon = Icons.check_circle;
+                            iconColor = correctColor;
+                          } else if (isSelected) {
+                            tileColor = wrongColor.withValues(alpha: 0.16);
+                            borderColor = wrongColor;
+                            borderWidth = 2;
+                            icon = Icons.cancel;
+                            iconColor = wrongColor;
+                          }
+                        } else if (isSelected) {
+                          borderColor = theme.colorScheme.primary;
+                          borderWidth = 2;
+                          icon = Icons.radio_button_checked;
+                          iconColor = theme.colorScheme.primary;
+                        }
 
                         return Container(
                           margin: const EdgeInsets.only(bottom: AppSpacing.sm),
                           decoration: BoxDecoration(
+                            color: tileColor,
                             border: Border.all(
-                              color: isSelected
-                                  ? theme.colorScheme.primary
-                                  : theme.dividerColor,
-                              width: isSelected ? 2 : 1,
+                              color: borderColor,
+                              width: borderWidth,
                             ),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: ListTile(
-                            leading: Icon(
-                              isSelected
-                                  ? Icons.radio_button_checked
-                                  : Icons.radio_button_unchecked,
-                              color: isSelected
-                                  ? theme.colorScheme.primary
-                                  : theme.hintColor,
-                            ),
+                            leading: Icon(icon, color: iconColor),
                             title: Text(
                               choiceText,
                               style: TextStyle(
-                                fontWeight:
-                                    isSelected ? FontWeight.bold : FontWeight.normal,
+                                color: theme.colorScheme.onSurface,
+                                fontWeight: isSelected ||
+                                        (_showingFeedback && isCorrect)
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
                               ),
                             ),
-                            onTap: () => _selectChoice(choiceKey),
+                            onTap: _showingFeedback
+                                ? null
+                                : () => _selectChoice(choiceKey),
                           ),
                         );
                       }),
@@ -516,7 +615,7 @@ class _MockExamScreenState extends State<MockExamScreen> {
                     TextButton.icon(
                       icon: const Icon(Icons.arrow_back),
                       label: const Text('Previous'),
-                      onPressed: _currentIndex > 0
+                      onPressed: (!_isTimePressure && _currentIndex > 0)
                           ? () => setState(() => _currentIndex--)
                           : null,
                     ),
@@ -539,7 +638,12 @@ class _MockExamScreenState extends State<MockExamScreen> {
                         if (_currentIndex == widget.questions.length - 1) {
                           _submitExam();
                         } else {
-                          setState(() => _currentIndex++);
+                          setState(() {
+                            _currentIndex++;
+                            if (_isTimePressure) {
+                              _remainingSeconds = widget.secondsPerQuestion!;
+                            }
+                          });
                         }
                       },
                     ),
