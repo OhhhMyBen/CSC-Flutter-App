@@ -44,7 +44,7 @@ void main() {
     expect(find.text('B) The people'), findsOneWidget);
   });
 
-  testWidgets('selects answer, checks answer, and reveals explanation',
+  testWidgets('selects answer, auto-checks, and reveals explanation',
       (tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -58,16 +58,11 @@ void main() {
     // Explanation is not visible initially
     expect(find.text('Explanation'), findsNothing);
 
-    // Select choice B
+    // Select choice B — automatically checked without a manual Check Answer button
     await tester.tap(find.text('B) The people'));
     await tester.pump();
 
-    // Check Answer button should now appear
-    expect(find.text('Check Answer'), findsOneWidget);
-    await tester.tap(find.text('Check Answer'));
-    await tester.pump();
-
-    // Explanation should now be visible
+    expect(find.text('Check Answer'), findsNothing);
     expect(find.text('Explanation'), findsOneWidget);
     expect(find.text('Sovereignty resides in the people.'), findsOneWidget);
   });

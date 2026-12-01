@@ -69,13 +69,6 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
     if (_submittedCurrent) return; // Prevent changing after submission
     setState(() {
       _userAnswers[_currentQuestion.id] = choiceKey;
-    });
-    _saveProgress();
-  }
-
-  void _submitAnswer() {
-    if (!_userAnswers.containsKey(_currentQuestion.id)) return;
-    setState(() {
       _submittedCurrent = true;
     });
     _saveProgress();
@@ -488,19 +481,6 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
                         ),
                       );
                     }),
-
-                    const SizedBox(height: AppSpacing.md),
-
-                    // Submit section
-                    if (!_submittedCurrent && selectedChoice != null)
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          padding: const EdgeInsets.all(AppSpacing.md),
-                        ),
-                        icon: const Icon(Icons.check),
-                        label: const Text('Check Answer'),
-                        onPressed: _submitAnswer,
-                      ),
 
                     if (_submittedCurrent && q.explanation.isNotEmpty) ...[
                       const SizedBox(height: AppSpacing.md),
