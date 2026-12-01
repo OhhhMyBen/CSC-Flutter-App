@@ -28,4 +28,5 @@ class RouteConstants {
   static const String adminQuestionImport = '/admin/questions/import';
   static const String adminReports = '/admin/reports';
   static const String adminLeaderboard = '/admin/leaderboard';
+  static const String adminDatabase = '/admin/database';
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../features/admin/categories/category_management_screen.dart';
+import '../features/admin/database/database_manager_screen.dart';
 import '../features/admin/questions/question_import_screen.dart';
 import '../features/admin/questions/question_list_screen.dart';
 import '../features/auth/forgot_password/forgot_password_screen.dart';
@@ -54,6 +55,14 @@ class AppRoutes {
           const RouteGuard(
             requiredRole: UserRole.admin,
             child: QuestionImportScreen(),
+          ),
+        );
+      case RouteConstants.adminDatabase:
+        return _page(
+          settings,
+          const RouteGuard(
+            requiredRole: UserRole.admin,
+            child: DatabaseManagerScreen(),
           ),
         );
       default:

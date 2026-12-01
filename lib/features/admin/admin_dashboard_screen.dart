@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/theme/app_spacing.dart';
 import 'categories/category_management_screen.dart';
 import 'codes/code_management_screen.dart';
+import 'database/database_manager_screen.dart';
 import 'questions/question_import_screen.dart';
 import 'questions/question_list_screen.dart';
 import 'reports/report_management_screen.dart';
@@ -69,6 +70,15 @@ class AdminDashboardScreen extends StatelessWidget {
         color: Colors.red,
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(builder: (_) => const ReportManagementScreen()),
+        ),
+      ),
+      _AdminToolItem(
+        title: 'Database File Manager',
+        subtitle: 'Browse, edit & clear history or database records',
+        icon: Icons.folder_copy_outlined,
+        color: Colors.brown,
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const DatabaseManagerScreen()),
         ),
       ),
     ];
