@@ -4,11 +4,11 @@ import 'package:provider/provider.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../models/user_model.dart';
 import '../../../providers/auth_provider.dart';
-import '../../../providers/settings_provider.dart';
 import '../../admin/admin_dashboard_screen.dart';
 import '../analytics/analytics_screen.dart';
 import '../exam/mock_exam_setup_screen.dart';
 import '../practice/practice_setup_screen.dart';
+import '../settings/settings_screen.dart';
 import '../weak_topics/weak_topics_screen.dart';
 
 /// Main Dashboard Screen for students and administrators.
@@ -19,7 +19,6 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final auth = context.watch<AuthProvider>();
-    final settings = context.watch<SettingsProvider>();
     final user = auth.user;
     final isAdmin = user?.isAdmin ?? false;
 
@@ -28,9 +27,11 @@ class HomeScreen extends StatelessWidget {
         title: const Text('CSC Reviewer'),
         actions: [
           IconButton(
-            tooltip: 'Sign out',
-            icon: const Icon(Icons.logout),
-            onPressed: auth.signOut,
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const SettingsScreen()),
+            ),
           ),
         ],
       ),
@@ -188,42 +189,6 @@ class HomeScreen extends StatelessWidget {
                   color: Colors.teal,
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => const AnalyticsScreen()),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.lg),
-
-                // Appearance Settings Card
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('App Theme', style: theme.textTheme.titleSmall),
-                        const SizedBox(height: AppSpacing.sm),
-                        SegmentedButton<ThemeMode>(
-                          segments: const [
-                            ButtonSegment(
-                              value: ThemeMode.system,
-                              icon: Icon(Icons.brightness_auto),
-                              label: Text('System'),
-                            ),
-                            ButtonSegment(
-                              value: ThemeMode.light,
-                              icon: Icon(Icons.light_mode),
-                              label: Text('Light'),
-                            ),
-                            ButtonSegment(
-                              value: ThemeMode.dark,
-                              icon: Icon(Icons.dark_mode),
-                              label: Text('Dark'),
-                            ),
-                          ],
-                          selected: {settings.themeMode},
-                          onSelectionChanged: (s) => settings.setThemeMode(s.first),
-                        ),
-                      ],
-                    ),
                   ),
                 ),
               ],

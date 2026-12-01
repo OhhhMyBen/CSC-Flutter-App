@@ -97,16 +97,9 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
     ),
     _RootCollection(
       path: FirebasePaths.questions,
-      label: 'Questions',
+      label: 'Questions & Categories',
       description: 'Question bank grouped by category',
       icon: Icons.quiz_outlined,
-      isTransient: false,
-    ),
-    _RootCollection(
-      path: FirebasePaths.categories,
-      label: 'Categories',
-      description: 'Subject categories metadata',
-      icon: Icons.category_outlined,
       isTransient: false,
     ),
     _RootCollection(

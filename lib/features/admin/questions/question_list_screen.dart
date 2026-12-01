@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:quickalert/quickalert.dart';
 
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
@@ -7,6 +8,7 @@ import '../../../models/content_status.dart';
 import '../../../models/question_model.dart';
 import '../../../providers/category_provider.dart';
 import '../../../providers/question_provider.dart';
+import '../../../services/local_storage_service.dart';
 import '../../../widgets/empty_state.dart';
 import '../../../widgets/loading_widget.dart';
 import 'question_form_screen.dart';
@@ -21,14 +23,43 @@ class QuestionListScreen extends StatefulWidget {
 
 class _QuestionListScreenState extends State<QuestionListScreen> {
   final _searchController = TextEditingController();
+  Set<String> _bookmarkedIds = <String>{};
+  bool _bookmarkedOnly = false;
 
   @override
   void initState() {
     super.initState();
+    _loadBookmarks();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<CategoryProvider>().loadCategories(activeOnly: false);
       context.read<QuestionProvider>().loadAllQuestions(activeOnly: false);
     });
+  }
+
+  void _loadBookmarks() {
+    try {
+      _bookmarkedIds = LocalStorageService.instance.getBookmarkedQuestionIds();
+    } catch (_) {
+      _bookmarkedIds = <String>{};
+    }
+  }
+
+  Future<void> _toggleBookmark(String questionId) async {
+    try {
+      final updated =
+          await LocalStorageService.instance.toggleBookmarkedQuestion(questionId);
+      if (mounted) {
+        setState(() => _bookmarkedIds = updated);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          final next = Set<String>.from(_bookmarkedIds);
+          if (!next.add(questionId)) next.remove(questionId);
+          _bookmarkedIds = next;
+        });
+      }
+    }
   }
 
   @override
@@ -37,48 +68,48 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
     super.dispose();
   }
 
-  void _confirmDelete(QuestionModel question) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Question?'),
-        content: Text('Are you sure you want to delete question "${question.id}"?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
-            onPressed: () async {
-              final nav = Navigator.of(ctx);
-              final provider = context.read<QuestionProvider>();
-              final messenger = ScaffoldMessenger.of(context);
-              final errorColor = Theme.of(context).colorScheme.error;
-              nav.pop();
+  Future<bool> _confirmAndDelete(QuestionModel question) async {
+    final provider = context.read<QuestionProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final errorColor = Theme.of(context).colorScheme.error;
 
-              final success =
-                  await provider.deleteQuestion(question.category, question.id);
-              if (success) {
-                messenger.showSnackBar(
-                  const SnackBar(content: Text('Question deleted.')),
-                );
-              } else if (provider.errorMessage != null) {
-                messenger.showSnackBar(
-                  SnackBar(
-                    content: Text(provider.errorMessage!),
-                    backgroundColor: errorColor,
-                  ),
-                );
-              }
-            },
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    var confirmed = false;
+    await QuickAlert.show(
+      context: context,
+      type: QuickAlertType.confirm,
+      title: 'Delete Question?',
+      text: 'Are you sure you want to delete question "${question.id}"?',
+      confirmBtnText: 'Yes, Delete',
+      cancelBtnText: 'Cancel',
+      confirmBtnColor: errorColor,
+      onConfirmBtnTap: () {
+        confirmed = true;
+        Navigator.of(context).pop();
+      },
+      onCancelBtnTap: () {
+        confirmed = false;
+        Navigator.of(context).pop();
+      },
     );
+
+    if (!confirmed || !mounted) return false;
+
+    final success =
+        await provider.deleteQuestion(question.category, question.id);
+    if (!mounted) return success;
+    if (success) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Question deleted.')),
+      );
+    } else if (provider.errorMessage != null) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(provider.errorMessage!),
+          backgroundColor: errorColor,
+        ),
+      );
+    }
+    return success;
   }
 
   @override
@@ -87,6 +118,15 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
       appBar: AppBar(
         title: const Text('Question Bank & CRUD'),
         actions: [
+          IconButton(
+            icon: Icon(
+              _bookmarkedOnly ? Icons.bookmark : Icons.bookmark_border,
+              color: _bookmarkedOnly ? Colors.amber.shade700 : null,
+            ),
+            tooltip:
+                _bookmarkedOnly ? 'Show All Questions' : 'Show Bookmarked Only',
+            onPressed: () => setState(() => _bookmarkedOnly = !_bookmarkedOnly),
+          ),
           IconButton(
             icon: const Icon(Icons.file_upload_outlined),
             tooltip: 'Import JSON',
@@ -218,21 +258,37 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
                   );
                 }
 
-                if (provider.questions.isEmpty) {
+                final visibleQuestions = _bookmarkedOnly
+                    ? provider.questions
+                        .where((q) => _bookmarkedIds.contains(q.id))
+                        .toList()
+                    : provider.questions;
+
+                if (visibleQuestions.isEmpty) {
                   return EmptyState(
-                    icon: Icons.quiz_outlined,
-                    message: 'No questions match the current filter.',
-                    action: FilledButton.icon(
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const QuestionFormScreen(),
+                    icon: _bookmarkedOnly
+                        ? Icons.bookmark_border
+                        : Icons.quiz_outlined,
+                    message: _bookmarkedOnly
+                        ? 'No bookmarked questions match the current filter.'
+                        : 'No questions match the current filter.',
+                    action: _bookmarkedOnly
+                        ? FilledButton(
+                            onPressed: () =>
+                                setState(() => _bookmarkedOnly = false),
+                            child: const Text('Show All Questions'),
+                          )
+                        : FilledButton.icon(
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const QuestionFormScreen(),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.add),
+                            label: const Text('Add Question'),
                           ),
-                        );
-                      },
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add Question'),
-                    ),
                   );
                 }
 
@@ -241,106 +297,139 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
                     horizontal: AppSpacing.sm,
                     vertical: AppSpacing.xs,
                   ),
-                  itemCount: provider.questions.length,
+                  itemCount: visibleQuestions.length,
                   separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.xs),
                   itemBuilder: (context, index) {
-                    final question = provider.questions[index];
+                    final question = visibleQuestions[index];
                     final theme = Theme.of(context);
                     final primaryColor = theme.colorScheme.primary;
                     final errorColor = theme.colorScheme.error;
                     final successColor = AppColors.correct(context);
                     final warningColor = AppColors.warning(context);
                     final disabledColor = theme.disabledColor;
+                    final isBookmarked = _bookmarkedIds.contains(question.id);
 
-                    return Card(
-                      child: ListTile(
-                        title: Row(
+                    return Dismissible(
+                      key: ValueKey('${question.category}_${question.id}'),
+                      direction: DismissDirection.endToStart,
+                      background: Container(
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.lg,
+                        ),
+                        decoration: BoxDecoration(
+                          color: errorColor,
+                          borderRadius:
+                              BorderRadius.circular(AppSpacing.radiusLg),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: primaryColor.withAlpha(20),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                question.id,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: primaryColor,
-                                ),
-                              ),
+                            Icon(
+                              Icons.delete_outline,
+                              color: theme.colorScheme.onError,
                             ),
                             const SizedBox(width: AppSpacing.xs),
-                            Expanded(
-                              child: Text(
-                                question.question,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontWeight: FontWeight.bold),
+                            Text(
+                              'Delete',
+                              style: TextStyle(
+                                color: theme.colorScheme.onError,
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
                           ],
                         ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const SizedBox(height: 4),
-                            Text('Category: ${question.category}'),
-                            const SizedBox(height: 2),
-                            Row(
-                              children: [
-                                _buildBadge(
-                                  question.difficulty.toUpperCase(),
-                                  question.difficulty == 'easy'
-                                      ? successColor
-                                      : question.difficulty == 'hard'
-                                          ? errorColor
-                                          : warningColor,
+                      ),
+                      confirmDismiss: (_) => _confirmAndDelete(question),
+                      child: Card(
+                        child: ListTile(
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => QuestionFormScreen(
+                                  question: question,
                                 ),
-                                const SizedBox(width: AppSpacing.xs),
-                                _buildBadge(
-                                  'Ans: ${question.correctAnswer}',
-                                  primaryColor,
+                              ),
+                            );
+                          },
+                          title: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
                                 ),
-                                const SizedBox(width: AppSpacing.xs),
-                                _buildBadge(
-                                  question.status == ContentStatus.active
-                                      ? 'Active'
-                                      : 'Inactive',
-                                  question.status == ContentStatus.active
-                                      ? successColor
-                                      : disabledColor,
+                                decoration: BoxDecoration(
+                                  color: primaryColor.withAlpha(20),
+                                  borderRadius: BorderRadius.circular(4),
                                 ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.edit_outlined),
-                              tooltip: 'Edit',
-                              onPressed: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => QuestionFormScreen(
-                                      question: question,
-                                    ),
+                                child: Text(
+                                  question.id,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: primaryColor,
                                   ),
-                                );
-                              },
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                              Expanded(
+                                child: Text(
+                                  question.question,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const SizedBox(height: 4),
+                              Text('Category: ${question.category}'),
+                              const SizedBox(height: 2),
+                              Row(
+                                children: [
+                                  _buildBadge(
+                                    question.difficulty.toUpperCase(),
+                                    question.difficulty == 'easy'
+                                        ? successColor
+                                        : question.difficulty == 'hard'
+                                            ? errorColor
+                                            : warningColor,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xs),
+                                  _buildBadge(
+                                    'Ans: ${question.correctAnswer}',
+                                    primaryColor,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xs),
+                                  _buildBadge(
+                                    question.status == ContentStatus.active
+                                        ? 'Active'
+                                        : 'Inactive',
+                                    question.status == ContentStatus.active
+                                        ? successColor
+                                        : disabledColor,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          trailing: IconButton(
+                            icon: Icon(
+                              isBookmarked
+                                  ? Icons.bookmark
+                                  : Icons.bookmark_border,
+                              color: isBookmarked ? Colors.amber.shade700 : null,
                             ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline),
-                              tooltip: 'Delete',
-                              onPressed: () => _confirmDelete(question),
-                            ),
-                          ],
+                            tooltip:
+                                isBookmarked ? 'Remove bookmark' : 'Bookmark',
+                            onPressed: () => _toggleBookmark(question.id),
+                          ),
                         ),
                       ),
                     );

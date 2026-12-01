@@ -15,6 +15,7 @@ class LocalStorageService {
 
   static const String themeModeKey = 'theme_mode';
   static const String _examSessionPrefix = 'exam_session_';
+  static const String _bookmarkedQuestionsKey = 'bookmarked_questions';
 
   SharedPreferences? _prefs;
 
@@ -74,4 +75,22 @@ class LocalStorageService {
   }
 
   Future<void> clearExamSession(String uid) => remove(_sessionKey(uid));
+
+  // ---- Bookmarked questions ----
+
+  Set<String> getBookmarkedQuestionIds() {
+    final list = _store.getStringList(_bookmarkedQuestionsKey);
+    return list == null ? <String>{} : list.toSet();
+  }
+
+  Future<Set<String>> toggleBookmarkedQuestion(String questionId) async {
+    final current = getBookmarkedQuestionIds();
+    if (current.contains(questionId)) {
+      current.remove(questionId);
+    } else {
+      current.add(questionId);
+    }
+    await _store.setStringList(_bookmarkedQuestionsKey, current.toList());
+    return current;
+  }
 }

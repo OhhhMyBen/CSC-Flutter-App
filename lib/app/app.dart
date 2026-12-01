@@ -73,15 +73,20 @@ class CscApp extends StatelessWidget {
         ),
       ],
       child: Consumer<SettingsProvider>(
-        builder: (context, settings, _) => MaterialApp(
-          title: AppConstants.appName,
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.light,
-          darkTheme: AppTheme.dark,
-          themeMode: settings.themeMode,
-          initialRoute: RouteConstants.root,
-          onGenerateRoute: AppRoutes.generateRoute,
-        ),
+        builder: (context, settings, _) {
+          final isSystem = settings.appThemeMode == AppThemeMode.system;
+          return MaterialApp(
+            title: AppConstants.appName,
+            debugShowCheckedModeBanner: false,
+            theme: isSystem
+                ? AppTheme.light
+                : AppTheme.forMode(settings.appThemeMode),
+            darkTheme: AppTheme.dark,
+            themeMode: isSystem ? ThemeMode.system : ThemeMode.light,
+            initialRoute: RouteConstants.root,
+            onGenerateRoute: AppRoutes.generateRoute,
+          );
+        },
       ),
     );
   }
