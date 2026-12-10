@@ -6,6 +6,7 @@ import '../../../app/constants/route_constants.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/validators/validators.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../widgets/app_logo.dart';
 import '../../../widgets/status_banner.dart';
 
 /// Sign in with email **or** username, plus password.
@@ -66,8 +67,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Icon(Icons.school_rounded,
-                          size: 72, color: theme.colorScheme.primary),
+                      const Center(child: AppLogo(size: 88, borderRadius: 18)),
                       const SizedBox(height: AppSpacing.md),
                       Text(
                         AppConstants.appName,

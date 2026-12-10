@@ -1,0 +1,231 @@
+CSC Reviewer (CSCApp) - Dart File Directory & Functionality
+============================================================
+
+LIB FILES (lib/)
+----------------
+
+[Entry & Firebase Configuration]
+- lib/main.dart
+  Application entry point; initializes Flutter bindings, global error logging, Firebase, and LocalStorageService before launching CscApp.
+- lib/firebase_options.dart
+  FlutterFire-generated Firebase configuration options per platform (Android, iOS, macOS, Web, Windows).
+
+[App Shell, Routing & Theme (lib/app/)]
+- lib/app/app.dart
+  Root CscApp widget that wires services, repositories, and ChangeNotifier providers, and configures MaterialApp theme and routing.
+- lib/app/route_guard.dart
+  RouteGuard widget that protects routes by authentication state, account status, and required role (e.g. admin).
+- lib/app/routes.dart
+  Central route generator (AppRoutes) mapping named routes to screens and handling unknown routes.
+- lib/app/startup_error_app.dart
+  Fallback MaterialApp shown if Firebase or local storage initialization fails at startup, with a retry button.
+- lib/app/constants/app_constants.dart
+  Central app constants and defaults (exam limits, mastery threshold, registration code length, readiness weights, timeouts).
+- lib/app/constants/firebase_paths.dart
+  Single source of truth for all Firebase Realtime Database path strings and email key encoding.
+- lib/app/constants/route_constants.dart
+  Named route string constants for student, auth, and admin screens.
+- lib/app/theme/app_colors.dart
+  Semantic color tokens and helpers (brand seed, light/dark correct, wrong, and warning colors).
+- lib/app/theme/app_spacing.dart
+  Centralized spacing, border radius, minimum tap target, and max content width tokens.
+- lib/app/theme/app_text_styles.dart
+  Material 3 typography scale and text style helpers.
+- lib/app/theme/app_theme.dart
+  Defines AppThemeMode (System, Light, Dark, OLED/True Black, Dim/Night, Sepia/Reading, High Contrast) and builds ThemeData.
+
+[Core Utilities, Helpers & Validators (lib/core/)]
+- lib/core/errors/app_exception.dart
+  Domain exception class carrying a user-friendly message, error code, and optional cause.
+- lib/core/errors/error_mapper.dart
+  Maps FirebaseAuthException, FirebaseException, TimeoutException, and SocketException into friendly AppException messages.
+- lib/core/extensions/date_time_extensions.dart
+  DateTime helpers for UTC timestamps and ISO-8601 parsing/formatting.
+- lib/core/helpers/app_logger.dart
+  Structured logger that redacts sensitive fields such as passwords and tokens.
+- lib/core/helpers/firebase_guard.dart
+  Wraps Firebase async calls with a network timeout and ErrorMapper conversion.
+- lib/core/helpers/map_parsing.dart
+  Null-safe, loosely typed Realtime Database value normalizers (toStringMap, normalizeValue, toStringList, asString, asInt, asDouble, asBool).
+- lib/core/helpers/question_selector.dart
+  Smart question selection algorithm that prioritizes unseen and due weak-topic questions while deferring already-answered questions.
+- lib/core/utils/id_generator.dart
+  Generates UUIDs and 20-character alphanumeric registration codes.
+- lib/core/validators/validators.dart
+  Form and data validators for email, username, password, person names, birth date (min age 13), registration codes, and questions.
+
+[Data Models (lib/models/)]
+- lib/models/activation_key_model.dart
+  Model for legacy activation keys stored under /activation_keys.
+- lib/models/category_model.dart
+  Model for question categories (id, name, description, iconName, status, order, timestamps).
+- lib/models/content_status.dart
+  Shared active/inactive enum for soft-deleting or toggling content visibility.
+- lib/models/exam_result_model.dart
+  Model for completed practice or mock exam results stored under /examResults, including per-question AnswerDetail.
+- lib/models/exam_session_history_model.dart
+  Model for legacy/user session history entries stored under /history/{uid}/{sessionId}.
+- lib/models/exam_session_model.dart
+  Local resumable exam/practice session state serialized to SharedPreferences.
+- lib/models/leaderboard_model.dart
+  Model for public student ranking entries stored under /leaderboard.
+- lib/models/question_model.dart
+  Model for quiz questions stored under /questions/{category}/{id} with tolerant map parsing and answer checking.
+- lib/models/question_report_model.dart
+  Model for student-submitted question issue reports stored under /questionReports.
+- lib/models/registration_code_model.dart
+  Model for 20-character registration codes stored under /registrationCodes.
+- lib/models/registration_request.dart
+  Input DTO carrying validated user fields for account registration.
+- lib/models/review_schedule_model.dart
+  Spaced-repetition review schedule model stored under /reviewSchedules/{uid}/{questionId}.
+- lib/models/tracked_question_model.dart
+  Per-question answer tracking entry nested inside ExamSessionHistoryModel.
+- lib/models/user_model.dart
+  Registered user profile model (/users/{uid}) with UserRole (student/admin) and AccountStatus (active/inactive/banned).
+- lib/models/weak_topic_model.dart
+  Model for missed questions tracked under /weakTopics/{uid}/{questionId} with wrong/correct streak tracking.
+
+[Services (lib/services/)]
+- lib/services/firebase_auth_service.dart
+  Wrapper around FirebaseAuth for sign-in, registration, sign-out, password reset, and auth state streams.
+- lib/services/firebase_database_service.dart
+  Wrapper around FirebaseDatabase providing guarded getValue, getMap, getByChild, set, update, remove, and watch streams.
+- lib/services/local_storage_service.dart
+  SharedPreferences wrapper for theme mode, resumable exam sessions, and bookmarked question IDs.
+- lib/services/question_import_export_service.dart
+  Parses, validates, and exports question sets in JSON format (supporting both array and legacy history formats).
+- lib/services/registration_code_service.dart
+  Generates, lists, and manages registration codes in Firebase.
+
+[Repositories (lib/repositories/)]
+- lib/repositories/activation_key_repository.dart
+  Data access for /activation_keys records.
+- lib/repositories/auth_repository.dart
+  Handles sign-in (with legacy user auto-provisioning), registration, password reset, and auth UID streams.
+- lib/repositories/category_repository.dart
+  Derives categories directly from /questions keys and supports renaming/deleting category nodes in /questions.
+- lib/repositories/history_repository.dart
+  Reads and manages user exam/practice session history from /history.
+- lib/repositories/question_repository.dart
+  CRUD and bulk import access for /questions/{category}/{questionId}.
+- lib/repositories/user_repository.dart
+  User profile access, profile auto-repair, practice result recording, and weak-topic/spaced-repetition outcome updates.
+
+[State Providers (lib/providers/)]
+- lib/providers/auth_provider.dart
+  Manages authentication status, live watched user profile, sign-in, registration, and sign-out.
+- lib/providers/category_provider.dart
+  Manages loaded/watched categories, loading state, and category CRUD operations.
+- lib/providers/question_provider.dart
+  Manages questions by category, difficulty/search filtering, and question CRUD/import operations.
+- lib/providers/settings_provider.dart
+  Manages and persists the active AppThemeMode in LocalStorageService.
+
+[Shared Widgets (lib/widgets/)]
+- lib/widgets/app_logo.dart
+  Displays logo.jpeg with rounded corners and an icon fallback.
+- lib/widgets/empty_state.dart
+  Reusable empty-state view with icon, message, and optional action button.
+- lib/widgets/error_state.dart
+  Reusable error-state view with retry button.
+- lib/widgets/loading_widget.dart
+  Centered loading spinner with optional status message.
+- lib/widgets/report_question_dialog.dart
+  Dialog allowing students to submit issue reports on a question to /questionReports.
+- lib/widgets/retry_button.dart
+  Reusable retry button widget.
+- lib/widgets/skeleton_card.dart
+  Placeholder skeleton card for loading states.
+- lib/widgets/status_banner.dart
+  Inline informational/error banner widget.
+
+[Splash & Auth Screens (lib/features/splash/, lib/features/auth/)]
+- lib/features/splash/auth_gate.dart
+  Routes users based on AuthProvider state to SplashScreen, LoginScreen, AccountStatusScreen, or HomeScreen.
+- lib/features/splash/splash_screen.dart
+  Startup splash screen displaying the app logo, title, and loading indicator.
+- lib/features/auth/account_status_screen.dart
+  Shown when a signed-in account is inactive or banned, with sign-out option.
+- lib/features/auth/forgot_password/forgot_password_screen.dart
+  Password reset screen that sends a Firebase reset email.
+- lib/features/auth/login/login_screen.dart
+  Login screen accepting email or username and password, with app logo and links to registration/reset.
+- lib/features/auth/register/register_screen.dart
+  Registration form requiring a valid 20-character registration code and user profile details.
+
+[Student Screens (lib/features/student/)]
+- lib/features/student/home/home_screen.dart
+  Main student/admin dashboard with user greeting, Admin Portal banner (for admins), feature cards (Practice, Mock Exam, Weak Topics, Analytics, Bookmarked Questions), and Settings button.
+- lib/features/student/settings/settings_screen.dart
+  Displays account details, all 7 AppThemeMode options (including OLED, Dim, Sepia, High Contrast), and Log Out button.
+- lib/features/student/practice/practice_setup_screen.dart
+  Configures Practice Mode (category, subcategory, 10/20/30/Custom question count capped by database size, shuffle, resume saved session).
+- lib/features/student/practice/practice_session_screen.dart
+  Active Practice Mode with shuffled letterless choices, auto-check on tap, explanations, bookmarking, reporting, and weak-topic/analytics recording on finish.
+- lib/features/student/exam/mock_exam_setup_screen.dart
+  Configures Timed Mock Exam (category filter, presets or custom count, Time Pressure Mode e.g. 10s/question, resume saved exam).
+- lib/features/student/exam/mock_exam_screen.dart
+  Active Timed Mock Exam with overall or per-question Time Pressure countdown, shuffled letterless choices, green/red selection feedback, auto-advance, and auto-finish on the last question.
+- lib/features/student/exam/mock_exam_result_screen.dart
+  Displays mock exam score, pass/fail banner, category breakdown, and answer review.
+- lib/features/student/weak_topics/weak_topics_screen.dart
+  Lists missed questions from /weakTopics/{uid} and launches targeted retest practice sessions.
+- lib/features/student/analytics/analytics_screen.dart
+  Displays Estimated CSC Exam Readiness, overall accuracy summary, per-category performance breakdown, and exam/practice history log.
+- lib/features/student/bookmarks/bookmarked_questions_screen.dart
+  Displays bookmarked questions from LocalStorageService with detail inspection, bookmark removal, and Practice All launch.
+
+[Admin Screens (lib/features/admin/)]
+- lib/features/admin/admin_dashboard_screen.dart
+  Admin Management Portal grid linking to Question Bank, Category Manager, JSON Import, User Management, Registration Codes, Reported Questions, and Database File Manager.
+- lib/features/admin/categories/category_management_screen.dart
+  Manages categories derived from /questions (rename, delete, view counts).
+- lib/features/admin/codes/code_management_screen.dart
+  Generates, views, and manages 20-character registration codes and activation keys.
+- lib/features/admin/database/database_manager_screen.dart
+  File-manager-style Firebase Realtime Database explorer with full CRUD, multi-select delete, JSON editing, and one-tap cleanup of history/transient data.
+- lib/features/admin/questions/question_form_screen.dart
+  Create/edit form for individual CSC questions.
+- lib/features/admin/questions/question_import_screen.dart
+  Bulk JSON question importer with validation preview and category assignment.
+- lib/features/admin/questions/question_list_screen.dart
+  Question Bank with search, category/difficulty/bookmark filters, tap-to-edit, slide-to-delete with QuickAlert confirmation, and bookmarking.
+- lib/features/admin/reports/report_management_screen.dart
+  Admin review and resolution screen for student-submitted question reports.
+- lib/features/admin/users/user_management_screen.dart
+  Admin user directory for viewing, activating, deactivating, or banning user accounts.
+
+
+TEST FILES (test/)
+------------------
+- test/core/core_helpers_test.dart
+  Unit tests for ErrorMapper, AppLogger redaction, and IdGenerator.
+- test/core/question_selector_test.dart
+  Unit tests for QuestionSelector unseen/weak-topic prioritization and due-schedule ordering.
+- test/core/validators_test.dart
+  Unit tests for email, username, password, name, birth date, registration code, and question validators.
+- test/features/admin/database/database_manager_screen_test.dart
+  Widget tests for DatabaseManagerScreen transient cleanup and folder/entry CRUD.
+- test/features/student/bookmarks/bookmarked_questions_screen_test.dart
+  Widget tests for BookmarkedQuestionsScreen listing and bookmark removal.
+- test/features/student/exam/mock_exam_screen_test.dart
+  Widget tests for MockExamScreen Time Pressure 10s auto-advance, feedback highlights, and auto-finish.
+- test/features/student/practice/practice_session_screen_test.dart
+  Widget tests for PracticeSessionScreen rendering, auto-check on tap, letterless choices, and finish summary.
+- test/features/student/practice/practice_setup_screen_test.dart
+  Widget tests for PracticeSetupScreen category/saved-session rendering and 10/20/30/Custom question count limits.
+- test/models/activation_key_and_history_models_test.dart
+  Unit tests for ActivationKeyModel, ExamSessionHistoryModel, and TrackedQuestionModel serialization.
+- test/models/models_test.dart
+  Unit tests for UserModel, CategoryModel, QuestionModel, WeakTopicModel, and ReviewScheduleModel.
+- test/providers/auth_provider_test.dart
+  Unit tests for AuthProvider sign-in, status transitions, and profile watching.
+- test/providers/category_provider_test.dart
+  Unit tests for CategoryProvider loading, saving, and deleting categories.
+- test/providers/question_provider_test.dart
+  Unit tests for QuestionProvider loading, filtering, saving, and importing questions.
+- test/repositories/auth_repository_test.dart
+  Unit tests for FirebaseAuthRepository sign-in and legacy user auto-provisioning.
+- test/services/question_import_export_service_test.dart
+  Unit tests for QuestionImportExportService JSON parsing, validation, and export.

@@ -5,6 +5,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../models/user_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../services/local_storage_service.dart';
+import '../../../widgets/app_logo.dart';
 import '../../admin/admin_dashboard_screen.dart';
 import '../analytics/analytics_screen.dart';
 import '../bookmarks/bookmarked_questions_screen.dart';
@@ -26,7 +27,14 @@ class HomeScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('CSC Reviewer'),
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppLogo(size: 28, borderRadius: 6),
+            SizedBox(width: AppSpacing.sm),
+            Text('CSC Reviewer'),
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: 'Settings',
