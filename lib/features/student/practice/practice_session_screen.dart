@@ -11,11 +11,13 @@ import '../../../models/exam_result_model.dart';
 import '../../../models/exam_session_history_model.dart';
 import '../../../models/exam_session_model.dart';
 import '../../../models/question_model.dart';
+import '../../../models/streak_model.dart';
 import '../../../models/tracked_question_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../repositories/user_repository.dart';
 import '../../../services/firebase_database_service.dart';
 import '../../../services/local_storage_service.dart';
+import '../../../services/streak_service.dart';
 import '../../../widgets/report_question_dialog.dart';
 
 /// Active practice mode screen with immediate answer validation and explanations.
@@ -294,6 +296,7 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
       );
 
       // Save to Firebase database, examResults (for analytics), weak topics & spaced repetition
+      StreakModel? updatedStreak;
       try {
         if (dbService != null && uid.isNotEmpty && uid != 'anonymous') {
           await dbService.set(
@@ -328,6 +331,10 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
         if (uid.isNotEmpty && uid != 'anonymous') {
           await LocalStorageService.instance.clearExamSession(uid);
         }
+        updatedStreak = await StreakService.instance.recordQuizCompletion(
+          uid.isEmpty ? 'anonymous' : uid,
+          db: dbService,
+        );
       } catch (_) {
         // Non-blocking write fallback
       }
@@ -366,6 +373,45 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
                   style: const TextStyle(color: Colors.grey)),
               const SizedBox(height: AppSpacing.sm),
               Text('Time Spent: ${timeUsed ~/ 60}m ${timeUsed % 60}s'),
+              if (updatedStreak != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: AppSpacing.xs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.deepOrange.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                    border: Border.all(
+                      color: Colors.deepOrange.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.local_fire_department,
+                        size: 18,
+                        color: Colors.deepOrange,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          updatedStreak.isUnlockedAt()
+                              ? '${updatedStreak.streakCountAt()} Day Streak!'
+                              : 'Streak Unlock: ${updatedStreak.unlockProgressAt()}/${StreakModel.daysToUnlock} days',
+                          style: const TextStyle(
+                            color: Colors.deepOrange,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ),
           actions: [

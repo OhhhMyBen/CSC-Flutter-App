@@ -13,6 +13,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../repositories/user_repository.dart';
 import '../../../services/firebase_database_service.dart';
 import '../../../services/local_storage_service.dart';
+import '../../../services/streak_service.dart';
 import '../../../widgets/report_question_dialog.dart';
 import 'mock_exam_result_screen.dart';
 import 'mock_exam_setup_screen.dart';
@@ -281,6 +282,7 @@ class _MockExamScreenState extends State<MockExamScreen> {
           userAnswers: _answers,
         );
       }
+      await StreakService.instance.recordQuizCompletion(uid, db: db);
       await LocalStorageService.instance.clearExamSession(uid);
     } catch (_) {
       // Non-blocking fallback

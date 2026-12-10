@@ -8,11 +8,13 @@ import '../../../core/helpers/map_parsing.dart';
 import '../../../models/exam_result_model.dart';
 import '../../../models/exam_session_model.dart';
 import '../../../models/question_model.dart';
+import '../../../models/streak_model.dart';
 import '../../../models/user_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/question_provider.dart';
 import '../../../services/firebase_database_service.dart';
 import '../../../services/local_storage_service.dart';
+import '../../../services/streak_service.dart';
 import '../../../widgets/app_logo.dart';
 import '../../admin/admin_dashboard_screen.dart';
 import '../analytics/analytics_screen.dart';
@@ -46,6 +48,7 @@ class _HomeScreenState extends State<HomeScreen> {
   double _readinessPercent = 0;
   Map<String, double> _categoryAccuracy = {};
   ExamSessionModel? _savedSession;
+  StreakModel _streak = const StreakModel();
 
   @override
   void initState() {
@@ -64,6 +67,12 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     final uid = context.read<AuthProvider>().user?.id;
+    final effectiveUid = (uid == null || uid.isEmpty) ? 'anonymous' : uid;
+    final localStreak = StreakService.instance.loadLocal(effectiveUid);
+    if (mounted) {
+      setState(() => _streak = localStreak);
+    }
+
     if (uid == null || uid.isEmpty || uid == 'anonymous') return;
 
     try {
@@ -78,6 +87,10 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final db = context.read<FirebaseDatabaseService>();
       final qProvider = context.read<QuestionProvider>();
+      final streak = await StreakService.instance.loadStreak(uid, db: db);
+      if (mounted) {
+        setState(() => _streak = streak);
+      }
       if (qProvider.allQuestionsByCategory.isEmpty) {
         await qProvider.loadAllQuestions(activeOnly: false);
       }
@@ -464,6 +477,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                               ],
                             ],
+                            const SizedBox(height: AppSpacing.sm),
+                            _DailyStreakStrip(streak: _streak),
                           ],
                         ),
                       ),
@@ -1038,6 +1053,150 @@ class _BentoCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _DailyStreakStrip extends StatelessWidget {
+  const _DailyStreakStrip({required this.streak});
+
+  final StreakModel streak;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final now = DateTime.now();
+    final streakCount = streak.streakCountAt(now);
+    final unlocked = streak.isUnlockedAt(now);
+    final doneToday = streak.isCompletedToday(now);
+    final progress = streak.unlockProgressAt(now);
+    final remaining = StreakModel.daysToUnlock - progress;
+
+    const flameColor = Colors.deepOrange;
+    final activeBg = flameColor.withValues(alpha: 0.10);
+    final activeBorder = flameColor.withValues(alpha: 0.35);
+
+    final String title;
+    final String subtitle;
+    if (unlocked) {
+      title = '$streakCount Day Streak';
+      subtitle = doneToday
+          ? 'Completed today · Best: ${streak.longestStreak}d'
+          : 'Complete a quiz today to keep it alive!';
+    } else {
+      title = 'Daily Streak ($progress/${StreakModel.daysToUnlock} days)';
+      if (progress == 0) {
+        subtitle = 'Take a quiz 3 days in a row to unlock Day 1';
+      } else if (doneToday) {
+        subtitle =
+            'Done today · $remaining more day${remaining == 1 ? '' : 's'} to unlock Day 1';
+      } else {
+        subtitle =
+            '$remaining more day${remaining == 1 ? '' : 's'} to unlock Day 1';
+      }
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.xs + 2,
+      ),
+      decoration: BoxDecoration(
+        color: (unlocked || progress > 0)
+            ? activeBg
+            : scheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+        border: Border.all(
+          color: (unlocked || progress > 0)
+              ? activeBorder
+              : scheme.outlineVariant,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            (unlocked || doneToday)
+                ? Icons.local_fire_department
+                : Icons.local_fire_department_outlined,
+            color: (unlocked || progress > 0)
+                ? flameColor
+                : scheme.onSurfaceVariant,
+            size: 24,
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: (unlocked || progress > 0)
+                        ? flameColor
+                        : scheme.onSurface,
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          if (unlocked)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: doneToday
+                    ? AppColors.correct(context).withValues(alpha: 0.16)
+                    : flameColor.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                doneToday ? 'Active' : 'Play Today',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: doneToday ? AppColors.correct(context) : flameColor,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            )
+          else
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: List.generate(StreakModel.daysToUnlock, (index) {
+                final filled = index < progress;
+                return Container(
+                  width: 18,
+                  height: 18,
+                  margin: EdgeInsets.only(left: index == 0 ? 0 : 4),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: filled ? flameColor : scheme.surfaceContainerHighest,
+                  ),
+                  child: filled
+                      ? const Icon(Icons.check, size: 12, color: Colors.white)
+                      : Text(
+                          '${index + 1}',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontSize: 10,
+                            color: scheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                );
+              }),
+            ),
+        ],
       ),
     );
   }
