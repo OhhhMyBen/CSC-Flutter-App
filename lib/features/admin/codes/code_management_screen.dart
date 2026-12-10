@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../app/constants/firebase_paths.dart';
@@ -189,8 +190,10 @@ class _CodeManagementScreenState extends State<CodeManagementScreen> {
                 : IconButton(
                     icon: const Icon(Icons.copy),
                     tooltip: 'Copy Code',
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
+                    onPressed: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      await Clipboard.setData(ClipboardData(text: key.key));
+                      messenger.showSnackBar(
                         SnackBar(content: Text('Copied code ${key.key}')),
                       );
                     },
