@@ -25,6 +25,23 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^4.0.0
   fake_async: ^1.3.1
+  flutter_launcher_icons: ^0.14.3
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "logo.jpeg"
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: "logo.jpeg"
+  web:
+    generate: true
+    image_path: "logo.jpeg"
+  windows:
+    generate: true
+    image_path: "logo.jpeg"
+  macos:
+    generate: true
+    image_path: "logo.jpeg"
 
 flutter:
   uses-material-design: true
