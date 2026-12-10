@@ -48,7 +48,7 @@ class FirebaseAuthRepository implements AuthRepository {
   @override
   Future<String> signIn(String identifier, String password) async {
     final id = identifier.trim();
-    // Username -> email lookup, then standard email/password sign-in.
+    // Username or redeemed registration code -> email lookup, then email/password sign-in.
     final email = id.contains('@') ? id : await _resolveEmail(id);
     try {
       final user = await _authService.signInWithEmail(email, password);
@@ -57,14 +57,56 @@ class FirebaseAuthRepository implements AuthRepository {
       if (e.code == 'user-not-found' || e.code == 'invalid-credential') {
         final existingData = await _findExistingUserData(id, email);
         if (existingData != null) {
-          return await _provisionLegacyUser(existingData, email, password);
+          try {
+            return await _provisionLegacyUser(existingData, email, password);
+          } on AppException catch (provisionErr) {
+            if (provisionErr.code == 'email-already-in-use') {
+              throw e;
+            }
+            rethrow;
+          }
         }
       }
       rethrow;
     }
   }
 
-  Future<String> _resolveEmail(String username) async {
+  Future<String> _resolveEmail(String identifier) async {
+    try {
+      // Check if the user entered a registration/activation code directly.
+      if (Validators.registrationCode(identifier) == null) {
+        final normCode = Validators.normalizeRegistrationCode(identifier);
+        final rawCode = await _db.getMap(FirebasePaths.activationKey(normCode)) ??
+            await _db.getMap(FirebasePaths.registrationCode(normCode));
+        if (rawCode != null) {
+          final model = RegistrationCodeModel.fromMap(rawCode, code: normCode);
+          if (model.status == CodeStatus.unused) {
+            throw const AppException(
+              'This registration code has not been activated yet. Tap "Create account" to register with this code first.',
+              code: 'code-unredeemed',
+            );
+          }
+          final usedBy = model.usedBy?.trim() ?? '';
+          if (usedBy.isNotEmpty) {
+            final userNode = await _db.getMap(FirebasePaths.user(usedBy));
+            if (userNode != null) {
+              final userEmail = asString(userNode['email']);
+              if (userEmail.isNotEmpty) return userEmail;
+            }
+            return await _resolveUsernameEmail(usedBy);
+          }
+        }
+      }
+      return await _resolveUsernameEmail(identifier);
+    } on AppException {
+      rethrow;
+    } catch (e) {
+      AppLogger.warn(_tag, 'Database lookup during email resolution failed ($e)');
+    }
+    return '${identifier.toLowerCase()}@cscapp.local';
+  }
+
+  Future<String> _resolveUsernameEmail(String username) async {
     try {
       final entry = await _db.getMap(FirebasePaths.username(username));
       var email = entry == null ? '' : asString(entry['email']);

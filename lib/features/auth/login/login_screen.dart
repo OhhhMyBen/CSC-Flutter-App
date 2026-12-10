@@ -103,7 +103,14 @@ class _LoginScreenState extends State<LoginScreen> {
                           labelText: 'Email or username',
                           prefixIcon: Icon(Icons.person_outline),
                         ),
-                        validator: Validators.emailOrUsername,
+                        validator: (v) {
+                          final err = Validators.emailOrUsername(v);
+                          if (err == null) return null;
+                          if (Validators.registrationCode(v) == null) {
+                            return null;
+                          }
+                          return err;
+                        },
                       ),
                       const SizedBox(height: AppSpacing.md),
                       TextFormField(
