@@ -52,7 +52,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadDashboardStats() async {
     int bookmarks = 0;
     try {
-      bookmarks = LocalStorageService.instance.getBookmarkedQuestionIds().length;
+      bookmarks =
+          LocalStorageService.instance.getBookmarkedQuestionIds().length;
     } catch (_) {}
 
     if (mounted) {
@@ -84,7 +85,8 @@ class _HomeScreenState extends State<HomeScreen> {
           totalQ += r.totalQuestions;
         }
         final overallAcc = totalQ > 0 ? (totalCorrect / totalQ) * 100.0 : 0.0;
-        final mocks = userResults.where((r) => r.mode == ExamMode.mock).toList();
+        final mocks =
+            userResults.where((r) => r.mode == ExamMode.mock).toList();
         double mockScore = overallAcc;
         if (mocks.isNotEmpty) {
           mockScore =
@@ -132,8 +134,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
     List<String> topics = _defaultTopics;
     try {
-      final loaded =
-          context.watch<QuestionProvider>().allQuestionsByCategory.keys.toList();
+      final loaded = context
+          .watch<QuestionProvider>()
+          .allQuestionsByCategory
+          .keys
+          .toList();
       if (loaded.isNotEmpty) {
         loaded.sort();
         topics = loaded;
@@ -217,10 +222,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                         runSpacing: AppSpacing.xs,
                                         children: [
                                           _StatusPill(
-                                            label: (user?.role ??
-                                                    UserRole.student)
-                                                .value
-                                                .toUpperCase(),
+                                            label:
+                                                (user?.role ?? UserRole.student)
+                                                    .value
+                                                    .toUpperCase(),
                                             background:
                                                 scheme.secondaryContainer,
                                             foreground:
@@ -231,8 +236,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                             label: (user?.status ??
                                                     AccountStatus.inactive)
                                                 .label,
-                                            background: correctColor
-                                                .withValues(alpha: 0.16),
+                                            background: correctColor.withValues(
+                                                alpha: 0.16),
                                             foreground: correctColor,
                                           ),
                                         ],
@@ -253,8 +258,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ),
                                     Text(
                                       'Readiness',
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
+                                      style:
+                                          theme.textTheme.bodySmall?.copyWith(
                                         color: scheme.onSurfaceVariant,
                                       ),
                                     ),
@@ -267,8 +272,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               borderRadius: BorderRadius.circular(999),
                               child: LinearProgressIndicator(
                                 minHeight: 8,
-                                value: (_readinessPercent / 100.0)
-                                    .clamp(0.0, 1.0),
+                                value:
+                                    (_readinessPercent / 100.0).clamp(0.0, 1.0),
                                 backgroundColor: scheme.surfaceContainerHighest,
                               ),
                             ),
@@ -318,7 +323,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       padding: const EdgeInsets.all(AppSpacing.md),
                       decoration: BoxDecoration(
                         color: scheme.surfaceContainerLowest,
-                        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+                        borderRadius:
+                            BorderRadius.circular(AppSpacing.radiusLg),
                         border: Border.all(color: scheme.outlineVariant),
                       ),
                       child: Column(
@@ -390,30 +396,6 @@ class _HomeScreenState extends State<HomeScreen> {
                           const SizedBox(height: AppSpacing.md),
                           const Divider(height: 1),
                           const SizedBox(height: AppSpacing.sm),
-
-                          // Live Summary + Count
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  _isMockMode
-                                      ? '50 questions · Timed simulation'
-                                      : '20 questions · Instant explanations',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: scheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                _isMockMode ? '50 Qs' : '20 Qs',
-                                style: theme.textTheme.labelLarge?.copyWith(
-                                  color: scheme.primary,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
                           const SizedBox(height: AppSpacing.md),
 
                           FilledButton.icon(
