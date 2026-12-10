@@ -411,6 +411,9 @@ class _MockExamScreenState extends State<MockExamScreen> {
         ? _remainingSeconds <= 3
         : _remainingSeconds < 300; // less than 5 mins
 
+    final scheme = theme.colorScheme;
+    final timerColor = timerLow ? AppColors.wrong(context) : scheme.primary;
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) async {
@@ -441,23 +444,37 @@ class _MockExamScreenState extends State<MockExamScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Row(
-            children: [
-              Icon(
-                Icons.timer,
-                color: timerLow ? Colors.red : null,
+          title: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: 6,
+            ),
+            decoration: BoxDecoration(
+              color: timerLow
+                  ? timerColor.withValues(alpha: 0.16)
+                  : scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+              border: Border.all(
+                color: timerLow ? timerColor : scheme.outlineVariant,
               ),
-              const SizedBox(width: AppSpacing.xs),
-              Text(
-                _isTimePressure
-                    ? '${_remainingSeconds}s / Q'
-                    : _formatTimer(_remainingSeconds),
-                style: TextStyle(
-                  color: timerLow ? Colors.red : null,
-                  fontWeight: FontWeight.bold,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.timer, size: 18, color: timerColor),
+                const SizedBox(width: AppSpacing.xs),
+                Text(
+                  _isTimePressure
+                      ? '${_remainingSeconds}s / Q'
+                      : _formatTimer(_remainingSeconds),
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: timerColor,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           actions: [
             if (!_isTimePressure)
@@ -490,39 +507,88 @@ class _MockExamScreenState extends State<MockExamScreen> {
             children: [
               // Progress header
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.xs,
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  AppSpacing.sm,
+                  AppSpacing.md,
+                  AppSpacing.xs,
                 ),
-                child: Row(
+                child: Column(
                   children: [
-                    Text(
-                      'Question ${_currentIndex + 1} of ${widget.questions.length}',
-                      style: theme.textTheme.titleSmall,
+                    Row(
+                      children: [
+                        Text(
+                          'Question ${_currentIndex + 1} of ${widget.questions.length}',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          'Answered: ${_answers.length}/${widget.questions.length}',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: scheme.primary,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
                     ),
-                    const Spacer(),
-                    Text(
-                      'Answered: ${_answers.length}/${widget.questions.length}',
-                      style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
+                    const SizedBox(height: AppSpacing.xs),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: LinearProgressIndicator(
+                        minHeight: 8,
+                        value: (_currentIndex + 1) / widget.questions.length,
+                        backgroundColor: scheme.surfaceContainerHighest,
+                      ),
                     ),
                   ],
                 ),
-              ),
-              LinearProgressIndicator(
-                value: (_currentIndex + 1) / widget.questions.length,
               ),
 
               Expanded(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(AppSpacing.md),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Card(
-                        elevation: 2,
-                        child: Padding(
-                          padding: const EdgeInsets.all(AppSpacing.md),
-                          child: Text(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: AppSpacing.maxContentWidth,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!_isTimePressure &&
+                              widget.questions.length > 1) ...[
+                            Center(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    for (int i = 0;
+                                        i < widget.questions.length;
+                                        i++) ...[
+                                      if (i > 0) const SizedBox(width: 6),
+                                      _ExamJumpPill(
+                                        index: i,
+                                        isCurrent: i == _currentIndex,
+                                        isAnswered: _answers.containsKey(
+                                          widget.questions[i].id,
+                                        ),
+                                        onTap: () =>
+                                            setState(() => _currentIndex = i),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                          ],
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(AppSpacing.md),
+                              child: Text(
                             q.question,
                             style: theme.textTheme.titleMedium?.copyWith(
                               height: 1.4,
@@ -597,17 +663,24 @@ class _MockExamScreenState extends State<MockExamScreen> {
                           ),
                         );
                       }),
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
 
               // Bottom Navigation Controls
               Container(
-                padding: const EdgeInsets.all(AppSpacing.sm),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.sm,
+                ),
                 decoration: BoxDecoration(
                   color: theme.colorScheme.surface,
-                  border: Border(top: BorderSide(color: theme.dividerColor)),
+                  border: Border(
+                    top: BorderSide(color: theme.colorScheme.outlineVariant),
+                  ),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -619,15 +692,12 @@ class _MockExamScreenState extends State<MockExamScreen> {
                           ? () => setState(() => _currentIndex--)
                           : null,
                     ),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _currentIndex == widget.questions.length - 1
-                            ? Colors.green
-                            : null,
-                        foregroundColor: _currentIndex == widget.questions.length - 1
-                            ? Colors.white
-                            : null,
-                      ),
+                    FilledButton.icon(
+                      style: _currentIndex == widget.questions.length - 1
+                          ? FilledButton.styleFrom(
+                              backgroundColor: AppColors.correct(context),
+                            )
+                          : null,
                       icon: Icon(_currentIndex == widget.questions.length - 1
                           ? Icons.check_circle
                           : Icons.arrow_forward),
@@ -651,6 +721,55 @@ class _MockExamScreenState extends State<MockExamScreen> {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ExamJumpPill extends StatelessWidget {
+  const _ExamJumpPill({
+    required this.index,
+    required this.isCurrent,
+    required this.isAnswered,
+    required this.onTap,
+  });
+
+  final int index;
+  final bool isCurrent;
+  final bool isAnswered;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final bg = isCurrent
+        ? scheme.primary
+        : (isAnswered ? scheme.secondaryContainer : scheme.surfaceContainerLow);
+    final fg = isCurrent
+        ? scheme.onPrimary
+        : (isAnswered ? scheme.onSecondaryContainer : scheme.onSurface);
+    final border = isCurrent ? scheme.primary : scheme.outlineVariant;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: onTap,
+      child: Container(
+        width: 36,
+        height: 36,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: bg,
+          shape: BoxShape.circle,
+          border: Border.all(color: border),
+        ),
+        child: Text(
+          '${index + 1}',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: fg,
           ),
         ),
       ),

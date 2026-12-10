@@ -29,7 +29,9 @@ enum MockExamPreset {
 
 /// Setup screen for launching a timed mock exam.
 class MockExamSetupScreen extends StatefulWidget {
-  const MockExamSetupScreen({super.key});
+  const MockExamSetupScreen({super.key, this.initialCategory});
+
+  final String? initialCategory;
 
   @override
   State<MockExamSetupScreen> createState() => _MockExamSetupScreenState();
@@ -50,6 +52,7 @@ class _MockExamSetupScreenState extends State<MockExamSetupScreen> {
   @override
   void initState() {
     super.initState();
+    _selectedCategory = widget.initialCategory;
     _checkSavedExam();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;

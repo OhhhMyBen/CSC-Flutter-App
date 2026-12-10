@@ -18,7 +18,9 @@ import 'practice_session_screen.dart';
 
 /// Screen for configuring a practice session (category, question count).
 class PracticeSetupScreen extends StatefulWidget {
-  const PracticeSetupScreen({super.key});
+  const PracticeSetupScreen({super.key, this.initialCategory});
+
+  final String? initialCategory;
 
   @override
   State<PracticeSetupScreen> createState() => _PracticeSetupScreenState();
@@ -47,6 +49,7 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
   @override
   void initState() {
     super.initState();
+    _selectedCategory = widget.initialCategory;
     _checkSavedSession();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {

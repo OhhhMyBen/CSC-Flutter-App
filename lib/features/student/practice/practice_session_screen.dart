@@ -398,6 +398,11 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
     final q = _currentQuestion;
     final selectedChoice = _userAnswers[q.id];
     final isFlagged = _flagged.contains(q.id);
+    final scheme = theme.colorScheme;
+    final correctCount = widget.questions.where((item) {
+      final ans = _userAnswers[item.id];
+      return ans != null && item.isCorrect(ans);
+    }).length;
 
     return Scaffold(
       appBar: AppBar(
@@ -427,69 +432,139 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
           children: [
             // Progress Indicator Header
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
-                vertical: AppSpacing.xs,
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.sm,
+                AppSpacing.md,
+                AppSpacing.xs,
               ),
-              child: Row(
+              child: Column(
                 children: [
-                  Text(
-                    'Question ${_currentIndex + 1} of ${widget.questions.length}',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '${widget.questions.length} '
-                    '${widget.questions.length == 1 ? 'question' : 'questions'}',
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  if (q.subcategory.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(right: AppSpacing.xs),
-                      child: Chip(
-                        visualDensity: VisualDensity.compact,
-                        label: Text(q.subcategory),
-                        labelStyle: const TextStyle(fontSize: 10),
+                  Row(
+                    children: [
+                      Text(
+                        'Question ${_currentIndex + 1} of ${widget.questions.length}',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.sm,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: scheme.secondaryContainer,
+                          borderRadius:
+                              BorderRadius.circular(AppSpacing.radiusSm),
+                        ),
+                        child: Text(
+                          '$correctCount/${widget.questions.length}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: scheme.onSecondaryContainer,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '${widget.questions.length} '
+                        '${widget.questions.length == 1 ? 'question' : 'questions'}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      if (q.subcategory.isNotEmpty) ...[
+                        const SizedBox(width: AppSpacing.xs),
+                        Chip(
+                          visualDensity: VisualDensity.compact,
+                          avatar: Icon(
+                            Icons.menu_book,
+                            size: 14,
+                            color: scheme.primary,
+                          ),
+                          label: Text(q.subcategory),
+                          labelStyle: const TextStyle(fontSize: 11),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      minHeight: 8,
+                      value: (_currentIndex + 1) / widget.questions.length,
+                      backgroundColor: scheme.surfaceContainerHighest,
                     ),
-                  if (q.difficulty.isNotEmpty)
-                    Chip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text(q.difficulty.toUpperCase()),
-                      labelStyle: const TextStyle(fontSize: 10),
-                    ),
+                  ),
                 ],
               ),
-            ),
-            LinearProgressIndicator(
-              value: (_currentIndex + 1) / widget.questions.length,
             ),
 
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(AppSpacing.md),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Question text card
-                    Card(
-                      elevation: 2,
-                      child: Padding(
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        child: Text(
-                          q.question.isNotEmpty
-                              ? q.question
-                              : 'Question text is unavailable (${q.id}).',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            height: 1.4,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: AppSpacing.maxContentWidth,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Interactive Question Jump Pills
+                        if (widget.questions.length > 1) ...[
+                          Center(
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  for (int i = 0;
+                                      i < widget.questions.length;
+                                      i++) ...[
+                                    if (i > 0) const SizedBox(width: 6),
+                                    _PracticeJumpPill(
+                                      index: i,
+                                      isCurrent: i == _currentIndex,
+                                      isAnswered: _userAnswers.containsKey(
+                                        widget.questions[i].id,
+                                      ),
+                                      onTap: () => setState(() {
+                                        _currentIndex = i;
+                                        _submittedCurrent =
+                                            _userAnswers.containsKey(
+                                          _currentQuestion.id,
+                                        );
+                                      }),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                        ],
+
+                        // Question text card
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(AppSpacing.md),
+                            child: Text(
+                              q.question.isNotEmpty
+                                  ? q.question
+                                  : 'Question text is unavailable (${q.id}).',
+                              style: theme.textTheme.bodyLarge?.copyWith(
+                                height: 1.45,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
+                        const SizedBox(height: AppSpacing.md),
 
                     // Choice options (shuffled, bulleted without letter prefixes)
                     ...(_shuffledChoiceKeysByQuestion[q.id] ??
@@ -559,30 +634,40 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
 
                     if (_submittedCurrent && q.explanation.isNotEmpty) ...[
                       const SizedBox(height: AppSpacing.md),
-                      Card(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                        child: Padding(
-                          padding: const EdgeInsets.all(AppSpacing.md),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(Icons.lightbulb_outline,
-                                      color: Colors.amber),
-                                  const SizedBox(width: AppSpacing.xs),
-                                  Text(
-                                    'Explanation',
-                                    style: theme.textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: AppSpacing.xs),
-                              Text(q.explanation),
-                            ],
+                      Container(
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        decoration: BoxDecoration(
+                          color: AppColors.correct(context)
+                              .withValues(alpha: 0.14),
+                          borderRadius:
+                              BorderRadius.circular(AppSpacing.radiusLg),
+                          border: Border.all(
+                            color: AppColors.correct(context),
                           ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.lightbulb_outline,
+                                  color: AppColors.correct(context),
+                                  size: 20,
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
+                                Text(
+                                  'Explanation',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.correct(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(q.explanation),
+                          ],
                         ),
                       ),
                     ],
@@ -590,13 +675,20 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
                 ),
               ),
             ),
+          ),
+        ),
 
             // Bottom Navigation Controls
             Container(
-              padding: const EdgeInsets.all(AppSpacing.sm),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
+              ),
               decoration: BoxDecoration(
                 color: theme.colorScheme.surface,
-                border: Border(top: BorderSide(color: theme.dividerColor)),
+                border: Border(
+                  top: BorderSide(color: theme.colorScheme.outlineVariant),
+                ),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -606,7 +698,7 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
                     label: const Text('Previous'),
                     onPressed: _currentIndex > 0 ? _previousQuestion : null,
                   ),
-                  ElevatedButton.icon(
+                  FilledButton.icon(
                     icon: Icon(_currentIndex == widget.questions.length - 1
                         ? Icons.flag
                         : Icons.arrow_forward),
@@ -619,6 +711,55 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PracticeJumpPill extends StatelessWidget {
+  const _PracticeJumpPill({
+    required this.index,
+    required this.isCurrent,
+    required this.isAnswered,
+    required this.onTap,
+  });
+
+  final int index;
+  final bool isCurrent;
+  final bool isAnswered;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final bg = isCurrent
+        ? scheme.primary
+        : (isAnswered ? scheme.secondaryContainer : scheme.surfaceContainerLow);
+    final fg = isCurrent
+        ? scheme.onPrimary
+        : (isAnswered ? scheme.onSecondaryContainer : scheme.onSurface);
+    final border = isCurrent ? scheme.primary : scheme.outlineVariant;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: onTap,
+      child: Container(
+        width: 36,
+        height: 36,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: bg,
+          shape: BoxShape.circle,
+          border: Border.all(color: border),
+        ),
+        child: Text(
+          '${index + 1}',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: fg,
+          ),
         ),
       ),
     );
