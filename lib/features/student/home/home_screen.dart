@@ -21,6 +21,7 @@ import '../analytics/analytics_screen.dart';
 import '../bookmarks/bookmarked_questions_screen.dart';
 import '../exam/mock_exam_setup_screen.dart';
 import '../practice/practice_setup_screen.dart';
+import '../ranking/rankings_screen.dart';
 import '../settings/settings_screen.dart';
 import '../weak_topics/weak_topics_screen.dart';
 
@@ -226,6 +227,11 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Monthly Rankings',
+            icon: const Icon(Icons.emoji_events_outlined),
+            onPressed: () => _navigateAndRefresh(const RankingsScreen()),
+          ),
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(Icons.settings_outlined),
@@ -775,6 +781,64 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+
+                    // Monthly Rankings Banner
+                    Card(
+                      child: InkWell(
+                        borderRadius:
+                            BorderRadius.circular(AppSpacing.radiusMd),
+                        onTap: () =>
+                            _navigateAndRefresh(const RankingsScreen()),
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: Colors.amber.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(
+                                    AppSpacing.radiusSm,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.emoji_events,
+                                  color: Colors.amber,
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Monthly Rankings',
+                                      style:
+                                          theme.textTheme.titleSmall?.copyWith(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    Text(
+                                      '40 random questions · 30s/Q · Resets monthly',
+                                      style:
+                                          theme.textTheme.bodySmall?.copyWith(
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),

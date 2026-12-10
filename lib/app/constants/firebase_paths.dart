@@ -52,6 +52,11 @@ class FirebasePaths {
 
   static String leaderboardEntry(String uid) => '$leaderboard/$uid';
 
+  static String monthlyLeaderboard(String monthKey) => '$leaderboard/$monthKey';
+
+  static String monthlyLeaderboardEntry(String monthKey, String uid) =>
+      '$leaderboard/$monthKey/$uid';
+
   static String auditLog(String logId) => '$auditLogs/$logId';
 
   static String historySession(String parentKey, String sessionId) =>
