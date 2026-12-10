@@ -444,46 +444,52 @@ class _MockExamScreenState extends State<MockExamScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md,
-              vertical: 6,
-            ),
-            decoration: BoxDecoration(
-              color: timerLow
-                  ? timerColor.withValues(alpha: 0.16)
-                  : scheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-              border: Border.all(
-                color: timerLow ? timerColor : scheme.outlineVariant,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.timer, size: 18, color: timerColor),
-                const SizedBox(width: AppSpacing.xs),
-                Text(
-                  _isTimePressure
-                      ? '${_remainingSeconds}s / Q'
-                      : _formatTimer(_remainingSeconds),
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: timerColor,
-                    fontWeight: FontWeight.bold,
+          title: const Text('Mock Exam'),
+          actions: [
+            Center(
+              child: Container(
+                margin: const EdgeInsets.only(right: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: timerLow
+                      ? timerColor.withValues(alpha: 0.16)
+                      : scheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                  border: Border.all(
+                    color: timerLow ? timerColor : scheme.outlineVariant,
                   ),
                 ),
-              ],
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.timer, size: 16, color: timerColor),
+                    const SizedBox(width: 4),
+                    Text(
+                      _isTimePressure
+                          ? '${_remainingSeconds}s / Q'
+                          : _formatTimer(_remainingSeconds),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: timerColor,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ),
-          actions: [
             if (!_isTimePressure)
               IconButton(
+                visualDensity: VisualDensity.compact,
                 tooltip: 'Question Palette',
                 icon: const Icon(Icons.grid_view),
                 onPressed: _showQuestionPalette,
               ),
             IconButton(
+              visualDensity: VisualDensity.compact,
               tooltip: isFlagged ? 'Unflag Question' : 'Flag Question',
               icon: Icon(
                 isFlagged ? Icons.bookmark : Icons.bookmark_border,
@@ -492,6 +498,7 @@ class _MockExamScreenState extends State<MockExamScreen> {
               onPressed: _toggleFlag,
             ),
             IconButton(
+              visualDensity: VisualDensity.compact,
               tooltip: 'Report Issue',
               icon: const Icon(Icons.report_problem_outlined),
               onPressed: () => ReportQuestionDialog.show(
@@ -505,7 +512,7 @@ class _MockExamScreenState extends State<MockExamScreen> {
         body: SafeArea(
           child: Column(
             children: [
-              // Progress header
+              // Progress & Meta Header
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   AppSpacing.md,
@@ -514,6 +521,7 @@ class _MockExamScreenState extends State<MockExamScreen> {
                   AppSpacing.xs,
                 ),
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
@@ -521,15 +529,66 @@ class _MockExamScreenState extends State<MockExamScreen> {
                           'Question ${_currentIndex + 1} of ${widget.questions.length}',
                           style: theme.textTheme.labelLarge?.copyWith(
                             color: scheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: scheme.secondaryContainer,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '${_answers.length}/${widget.questions.length}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: scheme.onSecondaryContainer,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                         const Spacer(),
-                        Text(
-                          'Answered: ${_answers.length}/${widget.questions.length}',
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: scheme.primary,
-                            fontWeight: FontWeight.bold,
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: scheme.surfaceContainerLow,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: scheme.outlineVariant),
+                            ),
+                            child: Text(
+                              q.category,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Wrap(
+                      spacing: AppSpacing.xs,
+                      runSpacing: AppSpacing.xs,
+                      children: [
+                        _ExamMetaChip(
+                          icon: Icons.verified,
+                          iconColor: scheme.primary,
+                          label: 'Passing: 80%',
+                        ),
+                        _ExamMetaChip(
+                          label: _isTimePressure
+                              ? 'Time Pressure: ${widget.secondsPerQuestion}s/Q'
+                              : 'Timed Simulation',
                         ),
                       ],
                     ),
@@ -635,6 +694,21 @@ class _MockExamScreenState extends State<MockExamScreen> {
                           iconColor = theme.colorScheme.primary;
                         }
 
+                        String? feedbackBadge;
+                        Color? feedbackBadgeColor;
+                        if (_showingFeedback) {
+                          if (isSelected && isCorrect) {
+                            feedbackBadge = 'Selected · Correct';
+                            feedbackBadgeColor = correctColor;
+                          } else if (isCorrect) {
+                            feedbackBadge = 'Correct Answer';
+                            feedbackBadgeColor = correctColor;
+                          } else if (isSelected) {
+                            feedbackBadge = 'Selected · Wrong';
+                            feedbackBadgeColor = wrongColor;
+                          }
+                        }
+
                         return Container(
                           margin: const EdgeInsets.only(bottom: AppSpacing.sm),
                           decoration: BoxDecoration(
@@ -657,6 +731,16 @@ class _MockExamScreenState extends State<MockExamScreen> {
                                     : FontWeight.normal,
                               ),
                             ),
+                            subtitle: feedbackBadge == null
+                                ? null
+                                : Text(
+                                    feedbackBadge,
+                                    style: TextStyle(
+                                      color: feedbackBadgeColor,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                             onTap: _showingFeedback
                                 ? null
                                 : () => _selectChoice(choiceKey),
@@ -703,7 +787,7 @@ class _MockExamScreenState extends State<MockExamScreen> {
                           : Icons.arrow_forward),
                       label: Text(_currentIndex == widget.questions.length - 1
                           ? 'Submit Exam'
-                          : 'Next'),
+                          : 'Next (${_currentIndex + 2} of ${widget.questions.length})'),
                       onPressed: () {
                         if (_currentIndex == widget.questions.length - 1) {
                           _submitExam();
@@ -723,6 +807,51 @@ class _MockExamScreenState extends State<MockExamScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _ExamMetaChip extends StatelessWidget {
+  const _ExamMetaChip({
+    required this.label,
+    this.icon,
+    this.iconColor,
+  });
+
+  final String label;
+  final IconData? icon;
+  final Color? iconColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: 4,
+      ),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 14, color: iconColor ?? scheme.onSurfaceVariant),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -7,6 +7,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../core/helpers/map_parsing.dart';
 import '../../../models/exam_result_model.dart';
 import '../../../models/exam_session_model.dart';
+import '../../../models/question_model.dart';
 import '../../../models/user_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/question_provider.dart';
@@ -21,7 +22,7 @@ import '../practice/practice_setup_screen.dart';
 import '../settings/settings_screen.dart';
 import '../weak_topics/weak_topics_screen.dart';
 
-/// Main Dashboard Screen matching the Stitch Interactive Bento Grid design.
+/// Main Dashboard Screen matching Stitch "Home Dashboard (New UI)".
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -37,11 +38,14 @@ class _HomeScreenState extends State<HomeScreen> {
   ];
 
   bool _isMockMode = false;
+  bool _readinessExpanded = false;
   String? _selectedTopic; // null = All
   int _bookmarkCount = 0;
   int _weakTopicCount = 0;
   int _completedExamsCount = 0;
   double _readinessPercent = 0;
+  Map<String, double> _categoryAccuracy = {};
+  ExamSessionModel? _savedSession;
 
   @override
   void initState() {
@@ -52,8 +56,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadDashboardStats() async {
     int bookmarks = 0;
     try {
-      bookmarks =
-          LocalStorageService.instance.getBookmarkedQuestionIds().length;
+      bookmarks = LocalStorageService.instance.getBookmarkedQuestionIds().length;
     } catch (_) {}
 
     if (mounted) {
@@ -64,7 +67,26 @@ class _HomeScreenState extends State<HomeScreen> {
     if (uid == null || uid.isEmpty || uid == 'anonymous') return;
 
     try {
+      final saved = await LocalStorageService.instance.loadExamSession(uid);
+      if (mounted) {
+        setState(() => _savedSession = saved);
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
+
+    try {
       final db = context.read<FirebaseDatabaseService>();
+      final qProvider = context.read<QuestionProvider>();
+      if (qProvider.allQuestionsByCategory.isEmpty) {
+        await qProvider.loadAllQuestions(activeOnly: false);
+      }
+      final questionById = <String, QuestionModel>{
+        for (final q
+            in qProvider.allQuestionsByCategory.values.expand((l) => l))
+          q.id: q,
+      };
+
       final weakMap = await db.getMap(FirebasePaths.weakTopicsOf(uid));
       final resultsMap = await db.getMap(FirebasePaths.examResults);
 
@@ -77,16 +99,30 @@ class _HomeScreenState extends State<HomeScreen> {
       }
 
       double readiness = 0;
+      final catCorrect = <String, int>{};
+      final catTotal = <String, int>{};
+
       if (userResults.isNotEmpty) {
         int totalCorrect = 0;
         int totalQ = 0;
         for (final r in userResults) {
           totalCorrect += r.correctAnswers;
           totalQ += r.totalQuestions;
+
+          if (r.answers.isNotEmpty) {
+            for (final entry in r.answers.entries) {
+              final q = questionById[entry.key];
+              if (q != null && q.category.isNotEmpty) {
+                catTotal[q.category] = (catTotal[q.category] ?? 0) + 1;
+                if (entry.value.correct) {
+                  catCorrect[q.category] = (catCorrect[q.category] ?? 0) + 1;
+                }
+              }
+            }
+          }
         }
         final overallAcc = totalQ > 0 ? (totalCorrect / totalQ) * 100.0 : 0.0;
-        final mocks =
-            userResults.where((r) => r.mode == ExamMode.mock).toList();
+        final mocks = userResults.where((r) => r.mode == ExamMode.mock).toList();
         double mockScore = overallAcc;
         if (mocks.isNotEmpty) {
           mockScore =
@@ -95,11 +131,19 @@ class _HomeScreenState extends State<HomeScreen> {
         readiness = ((mockScore * 0.6) + (overallAcc * 0.4)).clamp(0.0, 100.0);
       }
 
+      final catAcc = <String, double>{
+        for (final cat in catTotal.keys)
+          cat: (catTotal[cat] ?? 0) > 0
+              ? ((catCorrect[cat] ?? 0) / catTotal[cat]!) * 100.0
+              : 0.0,
+      };
+
       if (!mounted) return;
       setState(() {
         _weakTopicCount = weakMap?.length ?? 0;
         _completedExamsCount = userResults.length;
         _readinessPercent = readiness;
+        _categoryAccuracy = catAcc;
       });
     } catch (_) {
       // Keep local/default metrics if offline
@@ -116,7 +160,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   String _shortTopicLabel(String topic) {
-    if (topic == 'General Information') return 'General Info';
+    if (topic == 'General Information') return 'General';
     if (topic == 'Numerical Ability') return 'Numerical';
     if (topic == 'Verbal Ability') return 'Verbal';
     return topic;
@@ -131,17 +175,15 @@ class _HomeScreenState extends State<HomeScreen> {
     final isAdmin = user?.isAdmin ?? false;
     final correctColor = AppColors.correct(context);
     final warningColor = AppColors.warning(context);
+    final wrongColor = AppColors.wrong(context);
 
     List<String> topics = _defaultTopics;
+    int totalQuestionCount = 0;
     try {
-      final loaded = context
-          .watch<QuestionProvider>()
-          .allQuestionsByCategory
-          .keys
-          .toList();
-      if (loaded.isNotEmpty) {
-        loaded.sort();
-        topics = loaded;
+      final map = context.watch<QuestionProvider>().allQuestionsByCategory;
+      if (map.isNotEmpty) {
+        topics = map.keys.toList()..sort();
+        totalQuestionCount = map.values.fold(0, (sum, l) => sum + l.length);
       }
     } catch (_) {}
 
@@ -151,6 +193,14 @@ class _HomeScreenState extends State<HomeScreen> {
     final initial = user?.username.isNotEmpty == true
         ? user!.username[0].toUpperCase()
         : firstName[0].toUpperCase();
+
+    final summaryLine = topics
+        .take(3)
+        .map((t) {
+          final pct = _categoryAccuracy[t];
+          return '${_shortTopicLabel(t)} ${pct != null ? '${pct.round()}%' : '—'}';
+        })
+        .join(' · ');
 
     return Scaffold(
       appBar: AppBar(
@@ -188,22 +238,24 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Padding(
                         padding: const EdgeInsets.all(AppSpacing.md),
                         child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 CircleAvatar(
-                                  radius: 24,
+                                  radius: 22,
                                   backgroundColor: scheme.primary,
                                   child: Text(
                                     initial,
                                     style: TextStyle(
-                                      fontSize: 20,
+                                      fontSize: 18,
                                       fontWeight: FontWeight.bold,
                                       color: scheme.onPrimary,
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: AppSpacing.md),
+                                const SizedBox(width: AppSpacing.sm),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
@@ -222,10 +274,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                         runSpacing: AppSpacing.xs,
                                         children: [
                                           _StatusPill(
-                                            label:
-                                                (user?.role ?? UserRole.student)
-                                                    .value
-                                                    .toUpperCase(),
+                                            label: (user?.role ??
+                                                    UserRole.student)
+                                                .value
+                                                .toUpperCase(),
                                             background:
                                                 scheme.secondaryContainer,
                                             foreground:
@@ -236,8 +288,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                             label: (user?.status ??
                                                     AccountStatus.inactive)
                                                 .label,
-                                            background: correctColor.withValues(
-                                                alpha: 0.16),
+                                            background: correctColor
+                                                .withValues(alpha: 0.16),
                                             foreground: correctColor,
                                           ),
                                         ],
@@ -258,8 +310,15 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ),
                                     Text(
                                       'Readiness',
-                                      style:
-                                          theme.textTheme.bodySmall?.copyWith(
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                    Text(
+                                      'Target: 80%',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
                                         color: scheme.onSurfaceVariant,
                                       ),
                                     ),
@@ -267,16 +326,144 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: AppSpacing.md),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(999),
-                              child: LinearProgressIndicator(
-                                minHeight: 8,
-                                value:
-                                    (_readinessPercent / 100.0).clamp(0.0, 1.0),
-                                backgroundColor: scheme.surfaceContainerHighest,
+                            const SizedBox(height: AppSpacing.sm),
+
+                            // Progress bar with 80% passing target tick
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final tickLeft =
+                                    (constraints.maxWidth * 0.8) - 1.5;
+                                return Stack(
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(999),
+                                      child: LinearProgressIndicator(
+                                        minHeight: 8,
+                                        value: (_readinessPercent / 100.0)
+                                            .clamp(0.0, 1.0),
+                                        backgroundColor:
+                                            scheme.surfaceContainerHighest,
+                                      ),
+                                    ),
+                                    Positioned(
+                                      left: tickLeft.clamp(
+                                          0.0, constraints.maxWidth - 3),
+                                      top: 0,
+                                      bottom: 0,
+                                      child: Container(
+                                        width: 3,
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+
+                            // Collapsible Readiness Breakdown
+                            InkWell(
+                              borderRadius:
+                                  BorderRadius.circular(AppSpacing.radiusSm),
+                              onTap: () => setState(
+                                () => _readinessExpanded = !_readinessExpanded,
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.sm,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: scheme.surfaceContainerLowest,
+                                  borderRadius:
+                                      BorderRadius.circular(AppSpacing.radiusSm),
+                                  border:
+                                      Border.all(color: scheme.outlineVariant),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.bar_chart,
+                                      size: 16,
+                                      color: scheme.primary,
+                                    ),
+                                    const SizedBox(width: AppSpacing.xs),
+                                    Expanded(
+                                      child: Text(
+                                        summaryLine,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall,
+                                      ),
+                                    ),
+                                    Text(
+                                      'Details',
+                                      style:
+                                          theme.textTheme.bodySmall?.copyWith(
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                    Icon(
+                                      _readinessExpanded
+                                          ? Icons.expand_less
+                                          : Icons.expand_more,
+                                      size: 18,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
+                            if (_readinessExpanded) ...[
+                              const SizedBox(height: AppSpacing.xs),
+                              for (final t in topics) ...[
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 2),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        t,
+                                        style:
+                                            theme.textTheme.bodySmall?.copyWith(
+                                          color: scheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                      Builder(
+                                        builder: (_) {
+                                          final acc = _categoryAccuracy[t];
+                                          if (acc == null) {
+                                            return Text(
+                                              'No attempts yet',
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                color: scheme.onSurfaceVariant,
+                                              ),
+                                            );
+                                          }
+                                          final isFocus = acc < 60;
+                                          final label = isFocus
+                                              ? '${acc.round()}% (Focus)'
+                                              : '${acc.round()}%';
+                                          return Text(
+                                            label,
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                              color: isFocus
+                                                  ? wrongColor
+                                                  : correctColor,
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
                           ],
                         ),
                       ),
@@ -285,31 +472,30 @@ class _HomeScreenState extends State<HomeScreen> {
 
                     // Admin Portal Banner (Admins only)
                     if (isAdmin) ...[
-                      Card(
-                        color: scheme.tertiaryContainer.withValues(alpha: 0.55),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: correctColor.withValues(alpha: 0.14),
+                          borderRadius:
+                              BorderRadius.circular(AppSpacing.radiusLg),
+                          border: Border.all(color: correctColor),
+                        ),
                         child: ListTile(
                           leading: CircleAvatar(
-                            backgroundColor: scheme.tertiaryContainer,
+                            backgroundColor:
+                                correctColor.withValues(alpha: 0.2),
                             child: Icon(
                               Icons.admin_panel_settings,
-                              color: scheme.onTertiaryContainer,
+                              color: correctColor,
                             ),
                           ),
-                          title: Text(
+                          title: const Text(
                             'Admin Control Portal',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: scheme.onTertiaryContainer,
-                            ),
+                            style: TextStyle(fontWeight: FontWeight.bold),
                           ),
                           subtitle: const Text(
                             'Manage questions, categories, users & database',
                           ),
-                          trailing: Icon(
-                            Icons.arrow_forward_ios,
-                            size: 16,
-                            color: scheme.onTertiaryContainer,
-                          ),
+                          trailing: const Icon(Icons.chevron_right),
                           onTap: () => _navigateAndRefresh(
                             const AdminDashboardScreen(),
                           ),
@@ -323,14 +509,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       padding: const EdgeInsets.all(AppSpacing.md),
                       decoration: BoxDecoration(
                         color: scheme.surfaceContainerLowest,
-                        borderRadius:
-                            BorderRadius.circular(AppSpacing.radiusLg),
+                        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
                         border: Border.all(color: scheme.outlineVariant),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // Segmented Mode Switcher
                           Container(
                             padding: const EdgeInsets.all(AppSpacing.xs),
                             decoration: BoxDecoration(
@@ -365,7 +549,6 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           const SizedBox(height: AppSpacing.md),
 
-                          // Topic Filter Chips
                           Text(
                             'Select topic',
                             style: theme.textTheme.labelMedium?.copyWith(
@@ -373,29 +556,42 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                           const SizedBox(height: AppSpacing.xs),
-                          Wrap(
-                            spacing: AppSpacing.xs,
-                            runSpacing: AppSpacing.xs,
+                          GridView.count(
+                            crossAxisCount: 4,
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            crossAxisSpacing: AppSpacing.xs,
+                            mainAxisSpacing: AppSpacing.xs,
+                            childAspectRatio: 1.25,
                             children: [
-                              _TopicChip(
-                                label: 'All',
+                              _TopicTile(
+                                title: 'All',
+                                subtitle: totalQuestionCount > 0
+                                    ? '$totalQuestionCount Qs'
+                                    : 'All Qs',
                                 selected: _selectedTopic == null,
                                 onTap: () =>
                                     setState(() => _selectedTopic = null),
                               ),
-                              ...topics.map(
-                                (t) => _TopicChip(
-                                  label: _shortTopicLabel(t),
+                              ...topics.take(3).map((t) {
+                                final acc = _categoryAccuracy[t];
+                                final isFocus = acc != null && acc < 60;
+                                final sub = acc == null
+                                    ? '—'
+                                    : isFocus
+                                        ? '${acc.round()}% Focus'
+                                        : '${acc.round()}%';
+                                return _TopicTile(
+                                  title: _shortTopicLabel(t),
+                                  subtitle: sub,
+                                  highlightWarning: isFocus,
                                   selected: _selectedTopic == t,
                                   onTap: () =>
                                       setState(() => _selectedTopic = t),
-                                ),
-                              ),
+                                );
+                              }),
                             ],
                           ),
-                          const SizedBox(height: AppSpacing.md),
-                          const Divider(height: 1),
-                          const SizedBox(height: AppSpacing.sm),
                           const SizedBox(height: AppSpacing.md),
 
                           FilledButton.icon(
@@ -429,6 +625,74 @@ class _HomeScreenState extends State<HomeScreen> {
                         ],
                       ),
                     ),
+
+                    // Resume Banner (if saved session exists)
+                    if (_savedSession != null) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      Card(
+                        child: InkWell(
+                          borderRadius:
+                              BorderRadius.circular(AppSpacing.radiusLg),
+                          onTap: () {
+                            final isMock = _savedSession!.mode == ExamMode.mock;
+                            _navigateAndRefresh(
+                              isMock
+                                  ? const MockExamSetupScreen()
+                                  : const PracticeSetupScreen(),
+                            );
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.md,
+                              vertical: AppSpacing.sm,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(Icons.bolt, color: scheme.primary),
+                                const SizedBox(width: AppSpacing.sm),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Resume: ${_savedSession!.category} — Q${_savedSession!.currentIndex + 1} of ${_savedSession!.total}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.labelMedium
+                                            ?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      ClipRRect(
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                        child: LinearProgressIndicator(
+                                          minHeight: 4,
+                                          value: _savedSession!.total > 0
+                                              ? (_savedSession!.answers.length /
+                                                      _savedSession!.total)
+                                                  .clamp(0.0, 1.0)
+                                              : 0.0,
+                                          backgroundColor:
+                                              scheme.surfaceContainerHighest,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
+                                Icon(
+                                  Icons.chevron_right,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: AppSpacing.md),
 
                     // 2x2 Interactive Bento Grid
@@ -438,15 +702,23 @@ class _HomeScreenState extends State<HomeScreen> {
                       physics: const NeverScrollableScrollPhysics(),
                       crossAxisSpacing: AppSpacing.sm,
                       mainAxisSpacing: AppSpacing.sm,
-                      childAspectRatio: 1.2,
+                      childAspectRatio: 1.05,
                       children: [
                         _BentoCard(
                           title: 'Weak Topics',
                           subtitle: 'Retest missed items',
                           metric: '$_weakTopicCount',
+                          footerText: _weakTopicCount > 0
+                              ? '$_weakTopicCount to review'
+                              : 'All caught up',
+                          footerIcon: _weakTopicCount > 0
+                              ? Icons.warning_amber_rounded
+                              : Icons.check_circle_outline,
+                          footerColor:
+                              _weakTopicCount > 0 ? warningColor : correctColor,
                           icon: Icons.psychology_outlined,
-                          iconBg: scheme.tertiaryContainer,
-                          iconFg: scheme.onTertiaryContainer,
+                          iconBg: correctColor.withValues(alpha: 0.16),
+                          iconFg: correctColor,
                           onTap: () => _navigateAndRefresh(
                             const WeakTopicsScreen(),
                           ),
@@ -455,6 +727,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           title: 'Bookmarks',
                           subtitle: 'Saved for review',
                           metric: '$_bookmarkCount',
+                          footerText: 'Review $_bookmarkCount flagged →',
                           icon: Icons.bookmarks_outlined,
                           iconBg: warningColor.withValues(alpha: 0.16),
                           iconFg: warningColor,
@@ -464,8 +737,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         _BentoCard(
                           title: 'Analytics',
-                          subtitle: 'Completed exams',
+                          subtitle: 'Completed',
                           metric: '$_completedExamsCount',
+                          footerText: 'View readiness details →',
                           icon: Icons.analytics_outlined,
                           iconBg: correctColor.withValues(alpha: 0.16),
                           iconFg: correctColor,
@@ -477,6 +751,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           title: 'Full Simulation',
                           subtitle: '190-minute official',
                           metric: '170',
+                          footerText: 'Official CSC format →',
                           icon: Icons.timer_outlined,
                           iconBg: scheme.secondaryContainer,
                           iconFg: scheme.onSecondaryContainer,
@@ -587,33 +862,71 @@ class _ModeTabButton extends StatelessWidget {
   }
 }
 
-class _TopicChip extends StatelessWidget {
-  const _TopicChip({
-    required this.label,
+class _TopicTile extends StatelessWidget {
+  const _TopicTile({
+    required this.title,
+    required this.subtitle,
     required this.selected,
     required this.onTap,
+    this.highlightWarning = false,
   });
 
-  final String label;
+  final String title;
+  final String subtitle;
   final bool selected;
   final VoidCallback onTap;
+  final bool highlightWarning;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      showCheckmark: false,
-      selectedColor: scheme.secondaryContainer,
-      labelStyle: TextStyle(
-        fontWeight: FontWeight.w600,
-        color: selected ? scheme.onSecondaryContainer : scheme.onSurface,
+    final subColor = selected
+        ? scheme.onSecondaryContainer
+        : (highlightWarning
+            ? AppColors.warning(context)
+            : scheme.onSurfaceVariant);
+    return Material(
+      color: selected ? scheme.secondaryContainer : scheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+            border: Border.all(
+              color: selected ? scheme.primary : scheme.outlineVariant,
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color:
+                      selected ? scheme.onSecondaryContainer : scheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10,
+                  color: subColor,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
-      side: BorderSide(
-        color: selected ? scheme.primary : scheme.outlineVariant,
-      ),
-      onSelected: (_) => onTap(),
     );
   }
 }
@@ -623,24 +936,31 @@ class _BentoCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.metric,
+    required this.footerText,
     required this.icon,
     required this.iconBg,
     required this.iconFg,
     required this.onTap,
+    this.footerIcon,
+    this.footerColor,
   });
 
   final String title;
   final String subtitle;
   final String metric;
+  final String footerText;
   final IconData icon;
   final Color iconBg;
   final Color iconFg;
   final VoidCallback onTap;
+  final IconData? footerIcon;
+  final Color? footerColor;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final fColor = footerColor ?? scheme.onSurfaceVariant;
     return Card(
       child: InkWell(
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
@@ -655,9 +975,9 @@ class _BentoCard extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   CircleAvatar(
-                    radius: 20,
+                    radius: 18,
                     backgroundColor: iconBg,
-                    child: Icon(icon, size: 20, color: iconFg),
+                    child: Icon(icon, size: 18, color: iconFg),
                   ),
                   Text(
                     metric,
@@ -687,6 +1007,33 @@ class _BentoCard extends StatelessWidget {
                     ),
                   ),
                 ],
+              ),
+              Container(
+                padding: const EdgeInsets.only(top: 6),
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(color: scheme.outlineVariant),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    if (footerIcon != null) ...[
+                      Icon(footerIcon, size: 14, color: fColor),
+                      const SizedBox(width: 4),
+                    ],
+                    Expanded(
+                      child: Text(
+                        footerText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: fColor,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

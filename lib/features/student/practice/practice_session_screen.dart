@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -41,7 +43,10 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
   late Set<String> _flagged;
   late DateTime _startedAt;
   late final Map<String, List<String>> _shuffledChoiceKeysByQuestion;
+  Timer? _elapsedTimer;
+  int _elapsedSeconds = 0;
   bool _submittedCurrent = false;
+  bool _explanationExpanded = true;
   bool _finishing = false;
 
   @override
@@ -51,6 +56,11 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
       for (final q in widget.questions)
         q.id: (List<String>.from(q.orderedChoiceKeys)..shuffle()),
     };
+    _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) {
+        setState(() => _elapsedSeconds++);
+      }
+    });
     if (widget.initialSession != null) {
       _currentIndex = widget.questions.isEmpty
           ? 0
@@ -73,6 +83,18 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
       final currentId = widget.questions[_currentIndex].id;
       _submittedCurrent = _userAnswers.containsKey(currentId);
     }
+  }
+
+  @override
+  void dispose() {
+    _elapsedTimer?.cancel();
+    super.dispose();
+  }
+
+  String _formatElapsed(int seconds) {
+    final m = (seconds ~/ 60).toString().padLeft(2, '0');
+    final s = (seconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
   }
 
   QuestionModel get _currentQuestion => widget.questions[_currentIndex];
@@ -408,6 +430,32 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
       appBar: AppBar(
         title: Text(titleText),
         actions: [
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: 4,
+            ),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+              border: Border.all(color: scheme.outlineVariant),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.timer, size: 15, color: scheme.primary),
+                const SizedBox(width: 4),
+                Text(
+                  _formatElapsed(_elapsedSeconds),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
+                ),
+              ],
+            ),
+          ),
           IconButton(
             tooltip: isFlagged ? 'Unflag Question' : 'Flag Question',
             icon: Icon(
@@ -551,22 +599,28 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
 
                         // Question text card
                         Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(AppSpacing.md),
-                            child: Text(
-                              q.question.isNotEmpty
-                                  ? q.question
-                                  : 'Question text is unavailable (${q.id}).',
-                              style: theme.textTheme.bodyLarge?.copyWith(
-                                height: 1.45,
-                                fontWeight: FontWeight.w500,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 120),
+                            child: Padding(
+                              padding: const EdgeInsets.all(AppSpacing.lg),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  q.question.isNotEmpty
+                                      ? q.question
+                                      : 'Question text is unavailable (${q.id}).',
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    height: 1.45,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
                         ),
                         const SizedBox(height: AppSpacing.md),
 
-                    // Choice options (shuffled, bulleted without letter prefixes)
+                    // Choice options (shuffled, letterless with inline feedback badge)
                     ...(_shuffledChoiceKeysByQuestion[q.id] ??
                             q.orderedChoiceKeys)
                         .map((choiceKey) {
@@ -582,20 +636,34 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
                       double borderWidth = 1;
                       IconData icon = Icons.radio_button_unchecked;
                       Color iconColor = theme.hintColor;
+                      String? statusBadge;
+                      Color? badgeColor;
 
                       if (_submittedCurrent) {
-                        if (isCorrect) {
+                        if (isCorrect && isSelected) {
                           tileColor = correctColor.withValues(alpha: 0.16);
                           borderColor = correctColor;
                           borderWidth = 2;
                           icon = Icons.check_circle;
                           iconColor = correctColor;
+                          statusBadge = 'Selected · Correct';
+                          badgeColor = correctColor;
+                        } else if (isCorrect) {
+                          tileColor = correctColor.withValues(alpha: 0.16);
+                          borderColor = correctColor;
+                          borderWidth = 2;
+                          icon = Icons.check_circle;
+                          iconColor = correctColor;
+                          statusBadge = 'Correct Answer';
+                          badgeColor = correctColor;
                         } else if (isSelected) {
                           tileColor = wrongColor.withValues(alpha: 0.16);
                           borderColor = wrongColor;
                           borderWidth = 2;
                           icon = Icons.cancel;
                           iconColor = wrongColor;
+                          statusBadge = 'Selected · Wrong';
+                          badgeColor = wrongColor;
                         }
                       } else if (isSelected) {
                         borderColor = theme.colorScheme.primary;
@@ -625,6 +693,19 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
                                   : FontWeight.normal,
                             ),
                           ),
+                          subtitle: statusBadge != null
+                              ? Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    statusBadge,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: badgeColor,
+                                    ),
+                                  ),
+                                )
+                              : null,
                           onTap: _submittedCurrent
                               ? null
                               : () => _selectChoice(choiceKey),
@@ -634,42 +715,83 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
 
                     if (_submittedCurrent && q.explanation.isNotEmpty) ...[
                       const SizedBox(height: AppSpacing.md),
-                      Container(
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        decoration: BoxDecoration(
-                          color: AppColors.correct(context)
-                              .withValues(alpha: 0.14),
-                          borderRadius:
-                              BorderRadius.circular(AppSpacing.radiusLg),
-                          border: Border.all(
-                            color: AppColors.correct(context),
+                      Builder(builder: (context) {
+                        final isCurrentCorrect = selectedChoice != null &&
+                            q.isCorrect(selectedChoice);
+                        final fbColor = isCurrentCorrect
+                            ? AppColors.correct(context)
+                            : AppColors.wrong(context);
+                        return Container(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          decoration: BoxDecoration(
+                            color: fbColor.withValues(alpha: 0.14),
+                            borderRadius:
+                                BorderRadius.circular(AppSpacing.radiusLg),
+                            border: Border.all(color: fbColor),
                           ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(
-                                  Icons.lightbulb_outline,
-                                  color: AppColors.correct(context),
-                                  size: 20,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              InkWell(
+                                onTap: () => setState(() =>
+                                    _explanationExpanded = !_explanationExpanded),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      isCurrentCorrect
+                                          ? Icons.check_circle
+                                          : Icons.cancel,
+                                      color: fbColor,
+                                      size: 20,
+                                    ),
+                                    const SizedBox(width: AppSpacing.xs),
+                                    Expanded(
+                                      child: Text(
+                                        isCurrentCorrect
+                                            ? 'Correct!'
+                                            : 'Incorrect',
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                          fontWeight: FontWeight.bold,
+                                          color: fbColor,
+                                        ),
+                                      ),
+                                    ),
+                                    Icon(
+                                      _explanationExpanded
+                                          ? Icons.expand_less
+                                          : Icons.expand_more,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(width: AppSpacing.xs),
-                                Text(
-                                  'Explanation',
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.correct(context),
-                                  ),
+                              ),
+                              if (_explanationExpanded) ...[
+                                const Divider(height: AppSpacing.md),
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.lightbulb_outline,
+                                      color: scheme.primary,
+                                      size: 18,
+                                    ),
+                                    const SizedBox(width: AppSpacing.xs),
+                                    Text(
+                                      'Explanation',
+                                      style:
+                                          theme.textTheme.titleSmall?.copyWith(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
                                 ),
+                                const SizedBox(height: AppSpacing.xs),
+                                Text(q.explanation),
                               ],
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(q.explanation),
-                          ],
-                        ),
-                      ),
+                            ],
+                          ),
+                        );
+                      }),
                     ],
                   ],
                 ),
