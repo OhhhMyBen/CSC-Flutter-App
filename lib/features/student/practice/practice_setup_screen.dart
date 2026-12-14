@@ -31,7 +31,6 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
   static const int _customCountOption = -1;
 
   String? _selectedCategory; // null = All Categories
-  String? _selectedSubcategory; // null = All Subcategories
   int _questionCount = 10;
   int _selectedCountOption = 10;
   final TextEditingController _customCountController = TextEditingController();
@@ -72,43 +71,15 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
     setState(() => _loadingSaved = false);
   }
 
-  List<String> _availableSubcategories(
-    QuestionProvider provider,
-    String? category,
-  ) {
-    if (category == null || category.isEmpty) {
-      return const [];
-    }
-    final questions = provider.allQuestionsByCategory[category] ?? const [];
-    final set = <String>{};
-    for (final q in questions) {
-      final sub = q.subcategory.trim();
-      if (sub.isNotEmpty) {
-        set.add(sub);
-      }
-    }
-    final list = set.toList()..sort();
-    return list;
-  }
-
   int _availableQuestionCount(
     QuestionProvider provider,
     String? category,
-    String? subcategory,
   ) {
-    var list = category == null || category.isEmpty
+    final list = category == null || category.isEmpty
         ? provider.allQuestionsByCategory.values
             .expand((questions) => questions)
             .toList()
         : (provider.allQuestionsByCategory[category] ?? const []);
-
-    if (subcategory != null && subcategory.isNotEmpty) {
-      list = list
-          .where((q) =>
-              q.subcategory.trim().toLowerCase() ==
-              subcategory.trim().toLowerCase())
-          .toList();
-    }
     return list.length;
   }
 
@@ -131,10 +102,8 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
   void _syncCountForSelection(
     QuestionProvider provider,
     String? category,
-    String? subcategory,
   ) {
-    final available =
-        _availableQuestionCount(provider, category, subcategory);
+    final available = _availableQuestionCount(provider, category);
     if (available <= 0) return;
 
     if (_selectedCountOption != _customCountOption &&
@@ -193,21 +162,13 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
       final allQuestions = questionProvider.allQuestionsByCategory.values
           .expand((questions) => questions)
           .toList();
-      var available = _selectedCategory == null || _selectedCategory!.isEmpty
+      final available = _selectedCategory == null || _selectedCategory!.isEmpty
           ? allQuestions
           : allQuestions
               .where((q) =>
                   q.category.trim().toLowerCase() ==
                   _selectedCategory!.trim().toLowerCase())
               .toList();
-
-      if (_selectedSubcategory != null && _selectedSubcategory!.isNotEmpty) {
-        available = available
-            .where((q) =>
-                q.subcategory.trim().toLowerCase() ==
-                _selectedSubcategory!.trim().toLowerCase())
-            .toList();
-      }
 
       if (available.isEmpty) {
         await QuickAlert.show(
@@ -290,7 +251,6 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
           builder: (_) => PracticeSessionScreen(
             questions: selectedQuestions,
             category: _selectedCategory ?? 'All Categories',
-            subcategory: _selectedSubcategory,
           ),
         ),
       );
@@ -357,14 +317,9 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
     final questionProvider = context.watch<QuestionProvider>();
     final categories = questionProvider.allQuestionsByCategory.keys.toList()
       ..sort();
-    final subcategories = _availableSubcategories(
-      questionProvider,
-      _selectedCategory,
-    );
     final availableQuestionCount = _availableQuestionCount(
       questionProvider,
       _selectedCategory,
-      _selectedSubcategory,
     );
     final availablePresets = _availablePresets(availableQuestionCount);
     final activeCountOption = _effectiveDropdownOption(availableQuestionCount);
@@ -520,40 +475,9 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
                   ],
                   onChanged: (val) => setState(() {
                     _selectedCategory = val;
-                    _selectedSubcategory = null;
-                    _syncCountForSelection(questionProvider, val, null);
+                    _syncCountForSelection(questionProvider, val);
                   }),
                 ),
-                if (subcategories.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  DropdownButtonFormField<String?>(
-                    key: ValueKey('subcategory_dropdown_${_selectedCategory}_$_selectedSubcategory'),
-                    initialValue: subcategories.contains(_selectedSubcategory)
-                        ? _selectedSubcategory
-                        : null,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Select Subcategory',
-                      prefixIcon: Icon(Icons.subdirectory_arrow_right_outlined),
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('All Subcategories'),
-                      ),
-                      ...subcategories.map((sub) => DropdownMenuItem<String?>(
-                            value: sub,
-                            child: Text(sub),
-                          )),
-                    ],
-                    onChanged: (val) => setState(() {
-                      _selectedSubcategory = val;
-                      _syncCountForSelection(
-                          questionProvider, _selectedCategory, val);
-                    }),
-                  ),
-                ],
                 const SizedBox(height: AppSpacing.lg),
 
                 // Question Count Dropdown & Optional Custom Input

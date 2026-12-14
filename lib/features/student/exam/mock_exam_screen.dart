@@ -135,7 +135,11 @@ class _MockExamScreenState extends State<MockExamScreen> {
   QuestionModel get _currentQuestion => widget.questions[_currentIndex];
 
   void _selectChoice(String choiceKey) {
-    if (_showingFeedback || _submitting) return;
+    if (_showingFeedback ||
+        _submitting ||
+        _answers.containsKey(_currentQuestion.id)) {
+      return;
+    }
     setState(() {
       _answers[_currentQuestion.id] = choiceKey;
       _showingFeedback = true;
@@ -666,6 +670,8 @@ class _MockExamScreenState extends State<MockExamScreen> {
                         final choiceText = q.choices[choiceKey]!;
                         final isSelected = selectedChoice == choiceKey;
                         final isCorrect = q.isCorrect(choiceKey);
+                        final isQuestionLocked =
+                            _showingFeedback || selectedChoice != null;
                         final correctColor = AppColors.correct(context);
                         final wrongColor = AppColors.wrong(context);
 
@@ -675,7 +681,7 @@ class _MockExamScreenState extends State<MockExamScreen> {
                         IconData icon = Icons.radio_button_unchecked;
                         Color iconColor = theme.hintColor;
 
-                        if (_showingFeedback) {
+                        if (isQuestionLocked) {
                           if (isCorrect) {
                             tileColor = correctColor.withValues(alpha: 0.16);
                             borderColor = correctColor;
@@ -698,7 +704,7 @@ class _MockExamScreenState extends State<MockExamScreen> {
 
                         String? feedbackBadge;
                         Color? feedbackBadgeColor;
-                        if (_showingFeedback) {
+                        if (isQuestionLocked) {
                           if (isSelected && isCorrect) {
                             feedbackBadge = 'Selected · Correct';
                             feedbackBadgeColor = correctColor;
@@ -728,7 +734,7 @@ class _MockExamScreenState extends State<MockExamScreen> {
                               style: TextStyle(
                                 color: theme.colorScheme.onSurface,
                                 fontWeight: isSelected ||
-                                        (_showingFeedback && isCorrect)
+                                        (isQuestionLocked && isCorrect)
                                     ? FontWeight.bold
                                     : FontWeight.normal,
                               ),
@@ -743,7 +749,7 @@ class _MockExamScreenState extends State<MockExamScreen> {
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                            onTap: _showingFeedback
+                            onTap: isQuestionLocked
                                 ? null
                                 : () => _selectChoice(choiceKey),
                           ),
