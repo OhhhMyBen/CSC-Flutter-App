@@ -153,29 +153,27 @@ class _RankedExamScreenState extends State<RankedExamScreen> {
     final total = widget.questions.length;
     final accuracy = total > 0 ? (_correctCount / total) * 100.0 : 0.0;
 
-    final entry = LeaderboardModel(
-      uid: uid,
-      displayName: displayName,
-      monthKey: widget.monthKey,
-      score: _score,
-      correctCount: _correctCount,
-      totalQuestions: total,
-      accuracy: accuracy,
-      bestMockScore: accuracy,
-      completedExams: 1,
-      totalTimeSeconds: _totalTimeSeconds,
-      updatedAt: DateTime.now().toUtc(),
-    );
-
     FirebaseDatabaseService? db;
     try {
       db = context.read<FirebaseDatabaseService>();
     } catch (_) {}
 
-    await RankingService.instance.submitEntry(entry, db: db);
+    final submitResult = await RankingService.instance.submitDailyQuiz(
+      uid: uid,
+      displayName: displayName,
+      monthKey: widget.monthKey,
+      todayScore: _score,
+      todayCorrect: _correctCount,
+      todayTotal: total,
+      todayTimeSeconds: _totalTimeSeconds,
+      db: db,
+    );
     await StreakService.instance.recordQuizCompletion(uid, db: db);
 
     if (!mounted) return;
+
+    final updated = submitResult.entry;
+    final penaltyApplied = submitResult.penaltyApplied;
 
     await showDialog<void>(
       context: context,
@@ -185,7 +183,7 @@ class _RankedExamScreenState extends State<RankedExamScreen> {
           children: [
             Icon(Icons.emoji_events, color: Colors.amber),
             SizedBox(width: AppSpacing.sm),
-            Expanded(child: Text('Ranked Challenge Complete')),
+            Expanded(child: Text('Daily Quiz Complete')),
           ],
         ),
         content: Column(
@@ -193,22 +191,34 @@ class _RankedExamScreenState extends State<RankedExamScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '$_score pts',
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+              '+$_score pts earned today',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    color: AppColors.correct(context),
+                    fontWeight: FontWeight.bold,
+                  ),
+            ),
+            if (penaltyApplied > 0) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                '-$penaltyApplied pts missed-day penalty',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppColors.wrong(context),
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Monthly Total: ${updated.score} pts',
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                     color: Theme.of(context).colorScheme.primary,
                     fontWeight: FontWeight.bold,
                   ),
             ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Accuracy + Speed Bonus',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-            ),
             const SizedBox(height: AppSpacing.md),
-            Text('Correct: $_correctCount / $total (${accuracy.toStringAsFixed(1)}%)'),
-            Text('Total Time: ${_totalTimeSeconds ~/ 60}m ${_totalTimeSeconds % 60}s'),
+            Text('Today\'s Correct: $_correctCount / $total (${accuracy.toStringAsFixed(1)}%)'),
+            Text('Days Played This Month: ${updated.daysCompleted}'),
+            Text('Time Used: ${_totalTimeSeconds ~/ 60}m ${_totalTimeSeconds % 60}s'),
           ],
         ),
         actions: [
@@ -272,7 +282,7 @@ class _RankedExamScreenState extends State<RankedExamScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Monthly Ranked'),
+          title: const Text('Daily Quiz'),
           actions: [
             Center(
               child: Container(

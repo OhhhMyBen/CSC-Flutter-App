@@ -569,7 +569,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       ),
                                     ),
                                     Text(
-                                      '$_rankingQuestionCount random questions · 30s/Q · Resets monthly',
+                                      'Daily quiz · $_rankingQuestionCount Qs · Resets monthly',
                                       style:
                                           theme.textTheme.bodySmall?.copyWith(
                                         color: scheme.onSurfaceVariant,

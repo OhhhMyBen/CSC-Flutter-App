@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/theme/app_spacing.dart';
+import '../../models/leaderboard_model.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/question_provider.dart';
 import '../../services/firebase_database_service.dart';
 import '../../services/ranking_service.dart';
@@ -79,7 +81,7 @@ class AdminDashboardScreen extends StatelessWidget {
       ),
       _AdminToolItem(
         title: 'Monthly Ranking Settings',
-        subtitle: 'Choose how many items appear in the monthly ranking',
+        subtitle: 'Set daily quiz items, missed-day penalty & force reset',
         icon: Icons.emoji_events_outlined,
         color: Colors.amber.shade700,
         onTap: () => _showMonthlyRankingSettingsDialog(context),
@@ -188,15 +190,21 @@ class AdminDashboardScreen extends StatelessWidget {
     final messenger = ScaffoldMessenger.of(context);
     FirebaseDatabaseService? db;
     QuestionProvider? qProvider;
+    String? currentUid;
     try {
       db = context.read<FirebaseDatabaseService>();
     } catch (_) {}
     try {
       qProvider = context.read<QuestionProvider>();
     } catch (_) {}
+    try {
+      currentUid = context.read<AuthProvider>().user?.id;
+    } catch (_) {}
 
     final currentCount =
         await RankingService.instance.getMonthlyQuestionCount(db: db);
+    final currentPenalty =
+        await RankingService.instance.getMissedDayPenalty(db: db);
     if (qProvider != null && qProvider.allQuestionsByCategory.isEmpty) {
       try {
         await qProvider.loadAllQuestions(activeOnly: true);
@@ -211,10 +219,15 @@ class AdminDashboardScreen extends StatelessWidget {
 
     if (!context.mounted) return;
 
-    final controller = TextEditingController(text: currentCount.toString());
-    final presets = [10, 20, 30, 40, 50];
+    final countController = TextEditingController(text: currentCount.toString());
+    final penaltyController =
+        TextEditingController(text: currentPenalty.toString());
+    final countPresets = [10, 20, 30, 40, 50];
+    final penaltyPresets = [0, 50, 100, 200, 500];
     String? errorText;
+    String? penaltyErrorText;
     bool saving = false;
+    final monthKey = LeaderboardModel.currentMonthKey();
 
     await showDialog<void>(
       context: context,
@@ -224,7 +237,7 @@ class AdminDashboardScreen extends StatelessWidget {
             children: [
               Icon(Icons.emoji_events, color: Colors.amber),
               SizedBox(width: AppSpacing.sm),
-              Expanded(child: Text('Monthly Ranking Items')),
+              Expanded(child: Text('Daily Quiz & Ranking')),
             ],
           ),
           content: SingleChildScrollView(
@@ -234,17 +247,17 @@ class AdminDashboardScreen extends StatelessWidget {
               children: [
                 Text(
                   maxAvailable > 0
-                      ? 'Choose how many random questions appear in the Monthly Ranking Challenge (max available: $maxAvailable).'
-                      : 'Choose how many random questions appear in the Monthly Ranking Challenge.',
-                  style: Theme.of(dialogCtx).textTheme.bodySmall,
+                      ? 'Daily quiz items (max available: $maxAvailable):'
+                      : 'Daily quiz items:',
+                  style: Theme.of(dialogCtx).textTheme.labelLarge,
                 ),
-                const SizedBox(height: AppSpacing.md),
+                const SizedBox(height: AppSpacing.xs),
                 Wrap(
                   spacing: AppSpacing.xs,
                   runSpacing: AppSpacing.xs,
-                  children: presets.map((preset) {
+                  children: countPresets.map((preset) {
                     final disabled = maxAvailable > 0 && preset > maxAvailable;
-                    final selected = controller.text.trim() == '$preset';
+                    final selected = countController.text.trim() == '$preset';
                     return ChoiceChip(
                       label: Text('$preset'),
                       selected: selected,
@@ -252,21 +265,21 @@ class AdminDashboardScreen extends StatelessWidget {
                           ? null
                           : (_) {
                               setStateDialog(() {
-                                controller.text = '$preset';
+                                countController.text = '$preset';
                                 errorText = null;
                               });
                             },
                     );
                   }).toList(),
                 ),
-                const SizedBox(height: AppSpacing.md),
+                const SizedBox(height: AppSpacing.sm),
                 TextField(
-                  controller: controller,
+                  controller: countController,
                   enabled: !saving,
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: InputDecoration(
-                    labelText: 'Number of questions',
+                    labelText: 'Number of questions per day',
                     border: const OutlineInputBorder(),
                     errorText: errorText,
                   ),
@@ -275,6 +288,123 @@ class AdminDashboardScreen extends StatelessWidget {
                       setStateDialog(() => errorText = null);
                     }
                   },
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  'Missed-day penalty (points deducted per missed day):',
+                  style: Theme.of(dialogCtx).textTheme.labelLarge,
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: penaltyPresets.map((preset) {
+                    final selected = penaltyController.text.trim() == '$preset';
+                    return ChoiceChip(
+                      label: Text(preset == 0 ? 'None' : '-$preset'),
+                      selected: selected,
+                      onSelected: saving
+                          ? null
+                          : (_) {
+                              setStateDialog(() {
+                                penaltyController.text = '$preset';
+                                penaltyErrorText = null;
+                              });
+                            },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  controller: penaltyController,
+                  enabled: !saving,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: InputDecoration(
+                    labelText: 'Penalty points per missed day',
+                    border: const OutlineInputBorder(),
+                    errorText: penaltyErrorText,
+                  ),
+                  onChanged: (_) {
+                    if (penaltyErrorText != null) {
+                      setStateDialog(() => penaltyErrorText = null);
+                    }
+                  },
+                ),
+                const SizedBox(height: AppSpacing.md),
+                const Divider(),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  'Testing Utility',
+                  style: Theme.of(dialogCtx).textTheme.labelLarge?.copyWith(
+                        color: Colors.red,
+                      ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red,
+                      side: const BorderSide(color: Colors.red),
+                    ),
+                    icon: const Icon(Icons.restart_alt),
+                    label: Text('Force Reset ($monthKey)'),
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            final confirm = await showDialog<bool>(
+                              context: dialogCtx,
+                              builder: (confirmCtx) => AlertDialog(
+                                title: const Text('Force Reset Monthly Ranking?'),
+                                content: Text(
+                                  'This will permanently clear all scores in "$monthKey" for testing. This cannot be undone.',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.of(confirmCtx).pop(false),
+                                    child: const Text('Cancel'),
+                                  ),
+                                  FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: Colors.red,
+                                    ),
+                                    onPressed: () =>
+                                        Navigator.of(confirmCtx).pop(true),
+                                    child: const Text('Reset Now'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (confirm != true) return;
+                            setStateDialog(() => saving = true);
+                            try {
+                              await RankingService.instance
+                                  .forceResetMonthlyRankings(
+                                monthKey,
+                                currentUid: currentUid,
+                                db: db,
+                              );
+                              if (dialogCtx.mounted) {
+                                Navigator.of(dialogCtx).pop();
+                              }
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Monthly rankings for $monthKey have been reset.',
+                                  ),
+                                  backgroundColor: Colors.orange,
+                                ),
+                              );
+                            } catch (e) {
+                              setStateDialog(() {
+                                saving = false;
+                                errorText = 'Failed to reset: $e';
+                              });
+                            }
+                          },
+                  ),
                 ),
               ],
             ),
@@ -288,25 +418,35 @@ class AdminDashboardScreen extends StatelessWidget {
               onPressed: saving
                   ? null
                   : () async {
-                      final parsed = int.tryParse(controller.text.trim());
-                      if (parsed == null || parsed < 1) {
+                      final parsedCount =
+                          int.tryParse(countController.text.trim());
+                      final parsedPenalty =
+                          int.tryParse(penaltyController.text.trim());
+                      if (parsedCount == null || parsedCount < 1) {
                         setStateDialog(
                           () => errorText = 'Enter a number of at least 1.',
                         );
                         return;
                       }
-                      if (maxAvailable > 0 && parsed > maxAvailable) {
+                      if (maxAvailable > 0 && parsedCount > maxAvailable) {
                         setStateDialog(
                           () => errorText =
                               'Cannot exceed $maxAvailable available questions.',
                         );
                         return;
                       }
+                      if (parsedPenalty == null || parsedPenalty < 0) {
+                        setStateDialog(
+                          () => penaltyErrorText = 'Enter 0 or higher.',
+                        );
+                        return;
+                      }
 
                       setStateDialog(() => saving = true);
                       try {
-                        await RankingService.instance.setMonthlyQuestionCount(
-                          parsed,
+                        await RankingService.instance.saveRankingSettings(
+                          questionCount: parsedCount,
+                          missedDayPenalty: parsedPenalty,
                           db: db,
                         );
                         if (dialogCtx.mounted) {
@@ -315,7 +455,7 @@ class AdminDashboardScreen extends StatelessWidget {
                         messenger.showSnackBar(
                           SnackBar(
                             content: Text(
-                              'Monthly ranking set to $parsed question(s).',
+                              'Saved: $parsedCount Qs/day · -$parsedPenalty pts/missed day.',
                             ),
                             backgroundColor: Colors.green,
                           ),
@@ -333,7 +473,8 @@ class AdminDashboardScreen extends StatelessWidget {
         ),
       ),
     );
-    controller.dispose();
+    countController.dispose();
+    penaltyController.dispose();
   }
 }
 

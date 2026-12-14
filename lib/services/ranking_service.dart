@@ -6,7 +6,8 @@ import '../models/leaderboard_model.dart';
 import 'firebase_database_service.dart';
 import 'local_storage_service.dart';
 
-/// Manages monthly Ranked Challenge attempts and leaderboard entries.
+/// Manages Daily Quiz scores, missed-day penalties, monthly leaderboards,
+/// and admin-configurable ranking settings.
 class RankingService {
   RankingService._();
 
@@ -15,21 +16,27 @@ class RankingService {
   static const String _attemptPrefix = 'ranked_attempt_';
   static const String _questionCountLocalKey = 'monthly_ranking_question_count';
   static const String _questionCountRemoteKey = 'monthlyRankingQuestionCount';
+  static const String _missedPenaltyLocalKey = 'daily_quiz_missed_penalty';
+  static const String _missedPenaltyRemoteKey = 'dailyQuizMissedPenalty';
 
   String _localKey(String monthKey, String uid) =>
       '$_attemptPrefix${monthKey}_$uid';
 
-  int _readLocalQuestionCount() {
+  int _readLocalInt(String key, int fallback, {int minValue = 1}) {
     try {
-      final raw = LocalStorageService.instance.getString(_questionCountLocalKey);
+      final raw = LocalStorageService.instance.getString(key);
       final parsed = raw == null ? null : int.tryParse(raw);
-      if (parsed != null && parsed > 0) return parsed;
+      if (parsed != null && parsed >= minValue) return parsed;
     } catch (_) {}
-    return LeaderboardModel.questionLimit;
+    return fallback;
   }
 
   Future<int> getMonthlyQuestionCount({FirebaseDatabaseService? db}) async {
-    final fallback = _readLocalQuestionCount();
+    final fallback = _readLocalInt(
+      _questionCountLocalKey,
+      LeaderboardModel.questionLimit,
+      minValue: 1,
+    );
     if (db == null) return fallback;
     try {
       final map = await db.getMap(FirebasePaths.appSettings);
@@ -59,6 +66,84 @@ class RankingService {
     }
   }
 
+  Future<int> getMissedDayPenalty({FirebaseDatabaseService? db}) async {
+    final fallback = _readLocalInt(
+      _missedPenaltyLocalKey,
+      LeaderboardModel.defaultMissedDayPenalty,
+      minValue: 0,
+    );
+    if (db == null) return fallback;
+    try {
+      final map = await db.getMap(FirebasePaths.appSettings);
+      if (map != null && map.containsKey(_missedPenaltyRemoteKey)) {
+        final remote = asInt(map[_missedPenaltyRemoteKey]);
+        final safe = remote < 0 ? 0 : remote;
+        await LocalStorageService.instance
+            .setString(_missedPenaltyLocalKey, safe.toString());
+        return safe;
+      }
+    } catch (_) {}
+    return fallback;
+  }
+
+  Future<void> setMissedDayPenalty(
+    int penalty, {
+    FirebaseDatabaseService? db,
+  }) async {
+    final safePenalty = penalty < 0 ? 0 : penalty;
+    try {
+      await LocalStorageService.instance
+          .setString(_missedPenaltyLocalKey, safePenalty.toString());
+    } catch (_) {}
+    if (db != null) {
+      await db.update({
+        '${FirebasePaths.appSettings}/$_missedPenaltyRemoteKey': safePenalty,
+      });
+    }
+  }
+
+  /// Saves both ranking settings atomically to `/appSettings`.
+  Future<void> saveRankingSettings({
+    required int questionCount,
+    required int missedDayPenalty,
+    FirebaseDatabaseService? db,
+  }) async {
+    final safeCount = questionCount < 1 ? 1 : questionCount;
+    final safePenalty = missedDayPenalty < 0 ? 0 : missedDayPenalty;
+    try {
+      await LocalStorageService.instance
+          .setString(_questionCountLocalKey, safeCount.toString());
+      await LocalStorageService.instance
+          .setString(_missedPenaltyLocalKey, safePenalty.toString());
+    } catch (_) {}
+    if (db != null) {
+      await db.update({
+        '${FirebasePaths.appSettings}/$_questionCountRemoteKey': safeCount,
+        '${FirebasePaths.appSettings}/$_missedPenaltyRemoteKey': safePenalty,
+      });
+    }
+  }
+
+  /// Force-resets the leaderboard for [monthKey] (admin testing utility).
+  Future<void> forceResetMonthlyRankings(
+    String monthKey, {
+    String? currentUid,
+    FirebaseDatabaseService? db,
+  }) async {
+    if (db != null) {
+      await db.remove(FirebasePaths.monthlyLeaderboard(monthKey));
+    }
+    if (currentUid != null && currentUid.isNotEmpty) {
+      await clearLocalAttempt(monthKey, currentUid);
+    }
+  }
+
+  Future<void> clearLocalAttempt(String monthKey, String uid) async {
+    try {
+      await LocalStorageService.instance.remove(_localKey(monthKey, uid));
+    } catch (_) {}
+  }
+
   LeaderboardModel? loadLocalAttempt(String monthKey, String uid) {
     try {
       final raw =
@@ -84,11 +169,15 @@ class RankingService {
     } catch (_) {}
   }
 
-  /// Fetches and sorts all leaderboard entries for [monthKey].
+  /// Fetches and sorts all leaderboard entries for [monthKey] using live
+  /// missed-day penalties.
   Future<List<LeaderboardModel>> fetchMonthlyRankings(
     String monthKey, {
+    int? missedDayPenalty,
     FirebaseDatabaseService? db,
   }) async {
+    final penalty =
+        missedDayPenalty ?? await getMissedDayPenalty(db: db);
     final entries = <LeaderboardModel>[];
     if (db != null) {
       try {
@@ -103,34 +192,86 @@ class RankingService {
         }
       } catch (_) {}
     }
-    entries.sort(LeaderboardModel.compareEntries);
+    entries.sort(
+      (a, b) => LeaderboardModel.compareEffectiveEntries(
+        a,
+        b,
+        missedDayPenalty: penalty,
+      ),
+    );
     return entries;
   }
 
-  /// Checks whether [uid] has already completed the [monthKey] Ranked Challenge.
+  /// Gets [uid]'s current monthly entry. Prefers Firebase when available so
+  /// admin force-resets clear stale local cache automatically.
   Future<LeaderboardModel?> getUserAttempt(
     String monthKey,
     String uid, {
     FirebaseDatabaseService? db,
   }) async {
-    final local = loadLocalAttempt(monthKey, uid);
-    if (local != null) return local;
-    if (db == null || uid.isEmpty || uid == 'anonymous') return null;
-
-    try {
-      final map = await db.getMap(
-        FirebasePaths.monthlyLeaderboardEntry(monthKey, uid),
-      );
-      if (map != null) {
-        final entry = LeaderboardModel.fromMap(toStringMap(map), uid: uid);
-        await saveLocalAttempt(entry);
-        return entry;
+    if (db != null && uid.isNotEmpty && uid != 'anonymous') {
+      try {
+        final map = await db.getMap(
+          FirebasePaths.monthlyLeaderboardEntry(monthKey, uid),
+        );
+        if (map != null) {
+          final entry = LeaderboardModel.fromMap(toStringMap(map), uid: uid);
+          await saveLocalAttempt(entry);
+          return entry;
+        }
+        // Remote entry doesn't exist (e.g. after force reset) -> clear local cache.
+        await clearLocalAttempt(monthKey, uid);
+        return null;
+      } catch (_) {
+        // Offline fallback below.
       }
-    } catch (_) {}
-    return null;
+    }
+    return loadLocalAttempt(monthKey, uid);
   }
 
-  /// Persists a user's monthly ranked challenge score locally and to Firebase.
+  /// Applies today's Daily Quiz score (deducting any missed-day penalty first)
+  /// and persists the updated entry locally and to Firebase.
+  Future<({LeaderboardModel entry, int penaltyApplied})> submitDailyQuiz({
+    required String uid,
+    required String displayName,
+    required String monthKey,
+    required int todayScore,
+    required int todayCorrect,
+    required int todayTotal,
+    required int todayTimeSeconds,
+    FirebaseDatabaseService? db,
+    DateTime? now,
+  }) async {
+    final penalty = await getMissedDayPenalty(db: db);
+    final existing = await getUserAttempt(monthKey, uid, db: db) ??
+        LeaderboardModel(
+          uid: uid,
+          displayName: displayName,
+          accuracy: 0,
+          bestMockScore: 0,
+          completedExams: 0,
+          updatedAt: (now ?? DateTime.now()).toUtc(),
+          monthKey: monthKey,
+          totalQuestions: 0,
+        );
+
+    final result = existing.applyDailyQuiz(
+      uid: uid,
+      displayName: displayName,
+      monthKey: monthKey,
+      todayScore: todayScore,
+      todayCorrect: todayCorrect,
+      todayTotal: todayTotal,
+      todayTimeSeconds: todayTimeSeconds,
+      missedDayPenalty: penalty,
+      now: now,
+    );
+
+    await submitEntry(result.entry, db: db);
+    return result;
+  }
+
+  /// Persists a user's monthly ranked entry locally and to Firebase.
   Future<void> submitEntry(
     LeaderboardModel entry, {
     FirebaseDatabaseService? db,

@@ -39,6 +39,7 @@ class _RankingsScreenState extends State<RankingsScreen> {
   bool _loading = true;
   bool _starting = false;
   int _questionCount = LeaderboardModel.questionLimit;
+  int _missedPenalty = LeaderboardModel.defaultMissedDayPenalty;
   List<LeaderboardModel> _entries = const [];
   LeaderboardModel? _myAttempt;
   late final String _monthKey;
@@ -68,14 +69,20 @@ class _RankingsScreenState extends State<RankingsScreen> {
       db = context.read<FirebaseDatabaseService>();
     } catch (_) {}
 
+    final penalty = await RankingService.instance.getMissedDayPenalty(db: db);
     final results = await Future.wait([
-      RankingService.instance.fetchMonthlyRankings(_monthKey, db: db),
+      RankingService.instance.fetchMonthlyRankings(
+        _monthKey,
+        missedDayPenalty: penalty,
+        db: db,
+      ),
       RankingService.instance.getUserAttempt(_monthKey, uid, db: db),
       RankingService.instance.getMonthlyQuestionCount(db: db),
     ]);
 
     if (!mounted) return;
     setState(() {
+      _missedPenalty = penalty;
       _entries = results[0] as List<LeaderboardModel>;
       _myAttempt = results[1] as LeaderboardModel?;
       _questionCount = results[2] as int;
@@ -84,7 +91,7 @@ class _RankingsScreenState extends State<RankingsScreen> {
   }
 
   Future<void> _startRankedChallenge() async {
-    if (_starting || _myAttempt != null) return;
+    if (_starting || (_myAttempt?.isCompletedToday() ?? false)) return;
     setState(() => _starting = true);
 
     try {
@@ -192,7 +199,7 @@ class _RankingsScreenState extends State<RankingsScreen> {
                                               ),
                                             ),
                                             Text(
-                                              'Resets monthly · 1 attempt per month',
+                                              'Daily quiz accumulates monthly points · Resets monthly',
                                               style: theme.textTheme.bodySmall
                                                   ?.copyWith(
                                                 color: scheme.onSurfaceVariant,
@@ -205,13 +212,15 @@ class _RankingsScreenState extends State<RankingsScreen> {
                                   ),
                                   const SizedBox(height: AppSpacing.sm),
                                   Text(
-                                    '$_questionCount random questions · 30s per question · 3s answer feedback. Ranked by Accuracy + Speed Bonus.',
+                                    _missedPenalty > 0
+                                        ? '$_questionCount random questions/day · 30s per question · Miss a day: -$_missedPenalty pts/day.'
+                                        : '$_questionCount random questions/day · 30s per question · No missed-day penalty.',
                                     style: theme.textTheme.bodySmall?.copyWith(
                                       color: scheme.onSurfaceVariant,
                                     ),
                                   ),
                                   const SizedBox(height: AppSpacing.md),
-                                  if (_myAttempt == null)
+                                  if (!(_myAttempt?.isCompletedToday() ?? false))
                                     SizedBox(
                                       width: double.infinity,
                                       child: FilledButton.icon(
@@ -230,8 +239,8 @@ class _RankingsScreenState extends State<RankingsScreen> {
                                             : const Icon(Icons.play_arrow),
                                         label: Text(
                                           _starting
-                                              ? 'Preparing Questions...'
-                                              : 'Start Monthly Ranked Challenge',
+                                              ? 'Preparing Daily Quiz...'
+                                              : 'Start Today\'s Daily Quiz',
                                         ),
                                       ),
                                     )
@@ -264,8 +273,8 @@ class _RankingsScreenState extends State<RankingsScreen> {
                                               children: [
                                                 Text(
                                                   myRank != null
-                                                      ? 'Your Rank: #$myRank · ${_myAttempt!.score} pts'
-                                                      : 'Completed: ${_myAttempt!.score} pts',
+                                                      ? 'Your Rank: #$myRank · ${_myAttempt!.effectiveScoreAt(missedDayPenalty: _missedPenalty)} pts'
+                                                      : 'Done Today · ${_myAttempt!.effectiveScoreAt(missedDayPenalty: _missedPenalty)} pts',
                                                   style: theme
                                                       .textTheme.labelLarge
                                                       ?.copyWith(
@@ -276,7 +285,7 @@ class _RankingsScreenState extends State<RankingsScreen> {
                                                   ),
                                                 ),
                                                 Text(
-                                                  '${_myAttempt!.correctCount}/${_myAttempt!.totalQuestions} correct (${_myAttempt!.accuracy.toStringAsFixed(1)}%) · Next attempt unlocks next month',
+                                                  '${_myAttempt!.daysCompleted} day(s) played · ${_myAttempt!.correctCount}/${_myAttempt!.totalQuestions} correct (${_myAttempt!.accuracy.toStringAsFixed(1)}%) · Come back tomorrow!',
                                                   style: theme
                                                       .textTheme.bodySmall
                                                       ?.copyWith(
@@ -381,11 +390,11 @@ class _RankingsScreenState extends State<RankingsScreen> {
                                           ),
                                         ),
                                         subtitle: Text(
-                                          '${entry.correctCount}/${entry.totalQuestions} (${entry.accuracy.toStringAsFixed(0)}%) · ${entry.totalTimeSeconds}s',
+                                          '${entry.daysCompleted}d · ${entry.correctCount}/${entry.totalQuestions} (${entry.accuracy.toStringAsFixed(0)}%)${entry.missedDaysAt() > 0 && _missedPenalty > 0 ? ' · -${entry.missedDaysAt() * _missedPenalty} missed' : ''}',
                                           style: theme.textTheme.bodySmall,
                                         ),
                                         trailing: Text(
-                                          '${entry.score} pts',
+                                          '${entry.effectiveScoreAt(missedDayPenalty: _missedPenalty)} pts',
                                           style: theme.textTheme.titleSmall
                                               ?.copyWith(
                                             color: scheme.primary,
