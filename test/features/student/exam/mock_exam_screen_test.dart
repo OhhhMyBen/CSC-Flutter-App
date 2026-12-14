@@ -178,4 +178,81 @@ void main() {
 
     expect(find.text('Exam Performance Summary'), findsOneWidget);
   });
+
+  testWidgets(
+      'Already-answered question stays locked when revisited via Previous or Question Palette',
+      (tester) async {
+    final questions = [
+      QuestionModel.fromMap({
+        'id': 'Q1',
+        'category': 'General Information',
+        'question': 'First question?',
+        'choices': {'A': 'Alpha', 'B': 'Beta', 'C': 'Gamma', 'D': 'Delta'},
+        'correctAnswer': 'A',
+      }),
+      QuestionModel.fromMap({
+        'id': 'Q2',
+        'category': 'General Information',
+        'question': 'Second question?',
+        'choices': {'A': 'One', 'B': 'Two', 'C': 'Three', 'D': 'Four'},
+        'correctAnswer': 'B',
+      }),
+    ];
+
+    final authProvider = AuthProvider(
+      authRepository: _FakeAuthRepo(),
+      userRepository: _FakeUserRepo(),
+    );
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AuthProvider>.value(
+        value: authProvider,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: MockExamScreen(
+            questions: questions,
+            preset: MockExamPreset.custom,
+            categoryLabel: 'General Information',
+          ),
+        ),
+      ),
+    );
+
+    // Answer Q1 wrongly ('Beta' instead of 'Alpha') -> advances to Q2
+    await tester.tap(find.text('Beta'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(find.text('Question 2 of 2'), findsOneWidget);
+
+    // Navigate back via Previous button
+    await tester.tap(find.text('Previous'));
+    await tester.pump();
+    expect(find.text('Question 1 of 2'), findsOneWidget);
+    expect(find.text('Selected · Wrong'), findsOneWidget);
+    expect(find.text('Correct Answer'), findsOneWidget);
+
+    // Try tapping the correct answer 'Alpha' -> must stay locked as wrong
+    await tester.tap(find.text('Alpha'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(find.text('Question 1 of 2'), findsOneWidget);
+    expect(find.text('Selected · Wrong'), findsOneWidget);
+
+    // Navigate via Question Navigation Palette to Q2, then back to Q1
+    await tester.tap(find.byTooltip('Question Palette'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(
+      of: find.byType(GridView),
+      matching: find.text('1'),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Question 1 of 2'), findsOneWidget);
+    expect(find.text('Selected · Wrong'), findsOneWidget);
+
+    // Still cannot rewrite answer after returning via palette
+    await tester.tap(find.text('Alpha'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(find.text('Selected · Wrong'), findsOneWidget);
+  });
 }

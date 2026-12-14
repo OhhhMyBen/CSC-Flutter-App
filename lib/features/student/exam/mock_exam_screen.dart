@@ -134,6 +134,18 @@ class _MockExamScreenState extends State<MockExamScreen> {
 
   QuestionModel get _currentQuestion => widget.questions[_currentIndex];
 
+  void _jumpToQuestion(int index) {
+    if (index < 0 || index >= widget.questions.length) return;
+    _feedbackTimer?.cancel();
+    setState(() {
+      _currentIndex = index;
+      _showingFeedback = false;
+      if (_isTimePressure) {
+        _remainingSeconds = widget.secondsPerQuestion!;
+      }
+    });
+  }
+
   void _selectChoice(String choiceKey) {
     if (_showingFeedback ||
         _submitting ||
@@ -364,7 +376,7 @@ class _MockExamScreenState extends State<MockExamScreen> {
 
                     return InkWell(
                       onTap: () {
-                        setState(() => _currentIndex = index);
+                        _jumpToQuestion(index);
                         Navigator.of(ctx).pop();
                       },
                       child: Container(
@@ -640,8 +652,7 @@ class _MockExamScreenState extends State<MockExamScreen> {
                                         isAnswered: _answers.containsKey(
                                           widget.questions[i].id,
                                         ),
-                                        onTap: () =>
-                                            setState(() => _currentIndex = i),
+                                        onTap: () => _jumpToQuestion(i),
                                       ),
                                     ],
                                   ],
@@ -781,7 +792,7 @@ class _MockExamScreenState extends State<MockExamScreen> {
                       icon: const Icon(Icons.arrow_back),
                       label: const Text('Previous'),
                       onPressed: (!_isTimePressure && _currentIndex > 0)
-                          ? () => setState(() => _currentIndex--)
+                          ? () => _jumpToQuestion(_currentIndex - 1)
                           : null,
                     ),
                     FilledButton.icon(
@@ -800,12 +811,7 @@ class _MockExamScreenState extends State<MockExamScreen> {
                         if (_currentIndex == widget.questions.length - 1) {
                           _submitExam();
                         } else {
-                          setState(() {
-                            _currentIndex++;
-                            if (_isTimePressure) {
-                              _remainingSeconds = widget.secondsPerQuestion!;
-                            }
-                          });
+                          _jumpToQuestion(_currentIndex + 1);
                         }
                       },
                     ),
