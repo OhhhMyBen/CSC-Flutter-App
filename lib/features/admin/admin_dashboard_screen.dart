@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../app/theme/app_spacing.dart';
+import '../../providers/question_provider.dart';
+import '../../services/firebase_database_service.dart';
+import '../../services/ranking_service.dart';
 import 'categories/category_management_screen.dart';
 import 'codes/code_management_screen.dart';
 import 'database/database_manager_screen.dart';
@@ -71,6 +76,13 @@ class AdminDashboardScreen extends StatelessWidget {
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(builder: (_) => const ReportManagementScreen()),
         ),
+      ),
+      _AdminToolItem(
+        title: 'Monthly Ranking Settings',
+        subtitle: 'Choose how many items appear in the monthly ranking',
+        icon: Icons.emoji_events_outlined,
+        color: Colors.amber.shade700,
+        onTap: () => _showMonthlyRankingSettingsDialog(context),
       ),
       _AdminToolItem(
         title: 'Database File Manager',
@@ -171,6 +183,157 @@ class AdminDashboardScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+  Future<void> _showMonthlyRankingSettingsDialog(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    FirebaseDatabaseService? db;
+    QuestionProvider? qProvider;
+    try {
+      db = context.read<FirebaseDatabaseService>();
+    } catch (_) {}
+    try {
+      qProvider = context.read<QuestionProvider>();
+    } catch (_) {}
+
+    final currentCount =
+        await RankingService.instance.getMonthlyQuestionCount(db: db);
+    if (qProvider != null && qProvider.allQuestionsByCategory.isEmpty) {
+      try {
+        await qProvider.loadAllQuestions(activeOnly: true);
+      } catch (_) {}
+    }
+    final maxAvailable = qProvider == null
+        ? 0
+        : qProvider.allQuestionsByCategory.values
+            .expand((l) => l)
+            .where((q) => q.isActive)
+            .length;
+
+    if (!context.mounted) return;
+
+    final controller = TextEditingController(text: currentCount.toString());
+    final presets = [10, 20, 30, 40, 50];
+    String? errorText;
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setStateDialog) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.emoji_events, color: Colors.amber),
+              SizedBox(width: AppSpacing.sm),
+              Expanded(child: Text('Monthly Ranking Items')),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  maxAvailable > 0
+                      ? 'Choose how many random questions appear in the Monthly Ranking Challenge (max available: $maxAvailable).'
+                      : 'Choose how many random questions appear in the Monthly Ranking Challenge.',
+                  style: Theme.of(dialogCtx).textTheme.bodySmall,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: presets.map((preset) {
+                    final disabled = maxAvailable > 0 && preset > maxAvailable;
+                    final selected = controller.text.trim() == '$preset';
+                    return ChoiceChip(
+                      label: Text('$preset'),
+                      selected: selected,
+                      onSelected: disabled || saving
+                          ? null
+                          : (_) {
+                              setStateDialog(() {
+                                controller.text = '$preset';
+                                errorText = null;
+                              });
+                            },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextField(
+                  controller: controller,
+                  enabled: !saving,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: InputDecoration(
+                    labelText: 'Number of questions',
+                    border: const OutlineInputBorder(),
+                    errorText: errorText,
+                  ),
+                  onChanged: (_) {
+                    if (errorText != null) {
+                      setStateDialog(() => errorText = null);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final parsed = int.tryParse(controller.text.trim());
+                      if (parsed == null || parsed < 1) {
+                        setStateDialog(
+                          () => errorText = 'Enter a number of at least 1.',
+                        );
+                        return;
+                      }
+                      if (maxAvailable > 0 && parsed > maxAvailable) {
+                        setStateDialog(
+                          () => errorText =
+                              'Cannot exceed $maxAvailable available questions.',
+                        );
+                        return;
+                      }
+
+                      setStateDialog(() => saving = true);
+                      try {
+                        await RankingService.instance.setMonthlyQuestionCount(
+                          parsed,
+                          db: db,
+                        );
+                        if (dialogCtx.mounted) {
+                          Navigator.of(dialogCtx).pop();
+                        }
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Monthly ranking set to $parsed question(s).',
+                            ),
+                            backgroundColor: Colors.green,
+                          ),
+                        );
+                      } catch (e) {
+                        setStateDialog(() {
+                          saving = false;
+                          errorText = 'Failed to save: $e';
+                        });
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : 'Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
   }
 }
 

@@ -7,6 +7,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../core/helpers/map_parsing.dart';
 import '../../../models/exam_result_model.dart';
 import '../../../models/exam_session_model.dart';
+import '../../../models/leaderboard_model.dart';
 import '../../../models/question_model.dart';
 import '../../../models/streak_model.dart';
 import '../../../models/user_model.dart';
@@ -14,6 +15,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/question_provider.dart';
 import '../../../services/firebase_database_service.dart';
 import '../../../services/local_storage_service.dart';
+import '../../../services/ranking_service.dart';
 import '../../../services/streak_service.dart';
 import '../../../widgets/app_logo.dart';
 import '../../admin/admin_dashboard_screen.dart';
@@ -50,6 +52,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Map<String, double> _categoryAccuracy = {};
   ExamSessionModel? _savedSession;
   StreakModel _streak = const StreakModel();
+  int _rankingQuestionCount = LeaderboardModel.questionLimit;
 
   @override
   void initState() {
@@ -90,8 +93,13 @@ class _HomeScreenState extends State<HomeScreen> {
       final db = context.read<FirebaseDatabaseService>();
       final qProvider = context.read<QuestionProvider>();
       final streak = await StreakService.instance.loadStreak(uid, db: db);
+      final rankingCount =
+          await RankingService.instance.getMonthlyQuestionCount(db: db);
       if (mounted) {
-        setState(() => _streak = streak);
+        setState(() {
+          _streak = streak;
+          _rankingQuestionCount = rankingCount;
+        });
       }
       if (qProvider.allQuestionsByCategory.isEmpty) {
         await qProvider.loadAllQuestions(activeOnly: false);
@@ -561,7 +569,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       ),
                                     ),
                                     Text(
-                                      '40 random questions · 30s/Q · Resets monthly',
+                                      '$_rankingQuestionCount random questions · 30s/Q · Resets monthly',
                                       style:
                                           theme.textTheme.bodySmall?.copyWith(
                                         color: scheme.onSurfaceVariant,

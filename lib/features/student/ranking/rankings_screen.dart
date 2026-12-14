@@ -38,6 +38,7 @@ class _RankingsScreenState extends State<RankingsScreen> {
 
   bool _loading = true;
   bool _starting = false;
+  int _questionCount = LeaderboardModel.questionLimit;
   List<LeaderboardModel> _entries = const [];
   LeaderboardModel? _myAttempt;
   late final String _monthKey;
@@ -70,12 +71,14 @@ class _RankingsScreenState extends State<RankingsScreen> {
     final results = await Future.wait([
       RankingService.instance.fetchMonthlyRankings(_monthKey, db: db),
       RankingService.instance.getUserAttempt(_monthKey, uid, db: db),
+      RankingService.instance.getMonthlyQuestionCount(db: db),
     ]);
 
     if (!mounted) return;
     setState(() {
       _entries = results[0] as List<LeaderboardModel>;
       _myAttempt = results[1] as LeaderboardModel?;
+      _questionCount = results[2] as int;
       _loading = false;
     });
   }
@@ -106,8 +109,7 @@ class _RankingsScreenState extends State<RankingsScreen> {
       }
 
       allActive.shuffle(Random());
-      final selected =
-          allActive.take(LeaderboardModel.questionLimit).toList();
+      final selected = allActive.take(_questionCount).toList();
 
       final completed = await Navigator.of(context).push<bool>(
         MaterialPageRoute(
@@ -203,7 +205,7 @@ class _RankingsScreenState extends State<RankingsScreen> {
                                   ),
                                   const SizedBox(height: AppSpacing.sm),
                                   Text(
-                                    '40 random questions · 30s per question · 3s answer feedback. Ranked by Accuracy + Speed Bonus.',
+                                    '$_questionCount random questions · 30s per question · 3s answer feedback. Ranked by Accuracy + Speed Bonus.',
                                     style: theme.textTheme.bodySmall?.copyWith(
                                       color: scheme.onSurfaceVariant,
                                     ),

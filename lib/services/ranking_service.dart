@@ -13,9 +13,51 @@ class RankingService {
   static final RankingService instance = RankingService._();
 
   static const String _attemptPrefix = 'ranked_attempt_';
+  static const String _questionCountLocalKey = 'monthly_ranking_question_count';
+  static const String _questionCountRemoteKey = 'monthlyRankingQuestionCount';
 
   String _localKey(String monthKey, String uid) =>
       '$_attemptPrefix${monthKey}_$uid';
+
+  int _readLocalQuestionCount() {
+    try {
+      final raw = LocalStorageService.instance.getString(_questionCountLocalKey);
+      final parsed = raw == null ? null : int.tryParse(raw);
+      if (parsed != null && parsed > 0) return parsed;
+    } catch (_) {}
+    return LeaderboardModel.questionLimit;
+  }
+
+  Future<int> getMonthlyQuestionCount({FirebaseDatabaseService? db}) async {
+    final fallback = _readLocalQuestionCount();
+    if (db == null) return fallback;
+    try {
+      final map = await db.getMap(FirebasePaths.appSettings);
+      final remote = asInt(map?[_questionCountRemoteKey]);
+      if (remote > 0) {
+        await LocalStorageService.instance
+            .setString(_questionCountLocalKey, remote.toString());
+        return remote;
+      }
+    } catch (_) {}
+    return fallback;
+  }
+
+  Future<void> setMonthlyQuestionCount(
+    int count, {
+    FirebaseDatabaseService? db,
+  }) async {
+    final safeCount = count < 1 ? 1 : count;
+    try {
+      await LocalStorageService.instance
+          .setString(_questionCountLocalKey, safeCount.toString());
+    } catch (_) {}
+    if (db != null) {
+      await db.update({
+        '${FirebasePaths.appSettings}/$_questionCountRemoteKey': safeCount,
+      });
+    }
+  }
 
   LeaderboardModel? loadLocalAttempt(String monthKey, String uid) {
     try {
