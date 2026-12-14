@@ -6,6 +6,7 @@ import '../../app/theme/app_spacing.dart';
 import '../../models/leaderboard_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/question_provider.dart';
+import '../../services/app_update_service.dart';
 import '../../services/firebase_database_service.dart';
 import '../../services/ranking_service.dart';
 import 'categories/category_management_screen.dart';
@@ -85,6 +86,13 @@ class AdminDashboardScreen extends StatelessWidget {
         icon: Icons.emoji_events_outlined,
         color: Colors.amber.shade700,
         onTap: () => _showMonthlyRankingSettingsDialog(context),
+      ),
+      _AdminToolItem(
+        title: 'App Update',
+        subtitle: 'Publish latest version & Google Drive APK link',
+        icon: Icons.system_update_outlined,
+        color: Colors.green,
+        onTap: () => _showAppUpdateDialog(context),
       ),
       _AdminToolItem(
         title: 'Database File Manager',
@@ -186,6 +194,183 @@ class AdminDashboardScreen extends StatelessWidget {
       ),
     );
   }
+  Future<void> _showAppUpdateDialog(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    FirebaseDatabaseService? db;
+    try {
+      db = context.read<FirebaseDatabaseService>();
+    } catch (_) {}
+
+    final current = await AppUpdateService.instance.getCurrentVersionInfo();
+    final existing = await AppUpdateService.instance.fetchLatestUpdate(db: db);
+    if (!context.mounted) return;
+
+    final versionCtrl = TextEditingController(
+      text: existing?.latestVersion.isNotEmpty == true
+          ? existing!.latestVersion
+          : current.version,
+    );
+    final buildCtrl = TextEditingController(
+      text: (existing?.buildNumber ?? current.buildNumber).toString(),
+    );
+    final urlCtrl = TextEditingController(text: existing?.downloadUrl ?? '');
+    final notesCtrl = TextEditingController(text: existing?.releaseNotes ?? '');
+    String? errorText;
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setStateDialog) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.system_update, color: Colors.green),
+              SizedBox(width: AppSpacing.sm),
+              Expanded(child: Text('App Update Settings')),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Installed version: v${current.version} (build ${current.buildNumber})',
+                  style: Theme.of(dialogCtx).textTheme.bodySmall,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextField(
+                  controller: versionCtrl,
+                  enabled: !saving,
+                  decoration: const InputDecoration(
+                    labelText: 'Latest version (e.g. 1.1.0)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  controller: buildCtrl,
+                  enabled: !saving,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(
+                    labelText: 'Build number (e.g. 2)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  controller: urlCtrl,
+                  enabled: !saving,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: 'Google Drive APK link',
+                    hintText: 'https://drive.google.com/...',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  controller: notesCtrl,
+                  enabled: !saving,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Release notes (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                if (errorText != null) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    errorText!,
+                    style: const TextStyle(color: Colors.red, fontSize: 12),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final ver = versionCtrl.text.trim();
+                      final build = int.tryParse(buildCtrl.text.trim()) ?? 0;
+                      final url = urlCtrl.text.trim();
+                      final notes = notesCtrl.text.trim();
+
+                      if (ver.isEmpty) {
+                        setStateDialog(() => errorText = 'Version is required.');
+                        return;
+                      }
+                      if (build < 1) {
+                        setStateDialog(
+                          () => errorText = 'Build number must be at least 1.',
+                        );
+                        return;
+                      }
+                      final info = AppUpdateInfo(
+                        latestVersion: ver,
+                        buildNumber: build,
+                        downloadUrl: url,
+                        releaseNotes: notes,
+                      );
+                      if (!info.hasValidUrl) {
+                        setStateDialog(
+                          () => errorText = 'Enter a valid http(s) download URL.',
+                        );
+                        return;
+                      }
+                      if (db == null) {
+                        setStateDialog(
+                          () => errorText = 'Database service unavailable.',
+                        );
+                        return;
+                      }
+
+                      setStateDialog(() {
+                        saving = true;
+                        errorText = null;
+                      });
+                      try {
+                        await AppUpdateService.instance.saveUpdateInfo(
+                          info,
+                          db: db,
+                        );
+                        if (dialogCtx.mounted) {
+                          Navigator.of(dialogCtx).pop();
+                        }
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Published update v$ver (build $build).',
+                            ),
+                            backgroundColor: Colors.green,
+                          ),
+                        );
+                      } catch (e) {
+                        setStateDialog(() {
+                          saving = false;
+                          errorText = 'Failed to save update info: $e';
+                        });
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : 'Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    versionCtrl.dispose();
+    buildCtrl.dispose();
+    urlCtrl.dispose();
+    notesCtrl.dispose();
+  }
+
   Future<void> _showMonthlyRankingSettingsDialog(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     FirebaseDatabaseService? db;

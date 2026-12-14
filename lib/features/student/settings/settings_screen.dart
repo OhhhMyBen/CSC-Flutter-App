@@ -6,6 +6,8 @@ import '../../../app/theme/app_theme.dart';
 import '../../../models/user_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/settings_provider.dart';
+import '../../../services/app_update_service.dart';
+import '../../../services/firebase_database_service.dart';
 
 /// Application settings screen showing user profile info, theme options, and logout.
 class SettingsScreen extends StatelessWidget {
@@ -178,6 +180,21 @@ class SettingsScreen extends StatelessWidget {
 
                 const SizedBox(height: AppSpacing.xl),
 
+                // App Updates Card
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.system_update_outlined),
+                    title: const Text(
+                      'Check for Updates',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: const Text('Check Google Drive for a newer APK'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _checkForUpdates(context),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+
                 // Logout Button
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
@@ -197,6 +214,108 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+  Future<void> _checkForUpdates(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    FirebaseDatabaseService? db;
+    try {
+      db = context.read<FirebaseDatabaseService>();
+    } catch (_) {}
+
+    final current = await AppUpdateService.instance.getCurrentVersionInfo();
+    final latest = await AppUpdateService.instance.fetchLatestUpdate(db: db);
+    if (!context.mounted) return;
+
+    if (latest == null) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'You are on v${current.version} (build ${current.buildNumber}). No updates published yet.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final hasUpdate = latest.isNewerThan(
+      currentVersion: current.version,
+      currentBuildNumber: current.buildNumber,
+    );
+
+    if (!hasUpdate) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'You are up to date (v${current.version}, build ${current.buildNumber}).',
+          ),
+          backgroundColor: Colors.green,
+        ),
+      );
+      return;
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.system_update, color: Colors.green),
+            SizedBox(width: AppSpacing.sm),
+            Expanded(child: Text('Update Available')),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'New version v${latest.latestVersion} (build ${latest.buildNumber}) is available.',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Installed: v${current.version} (build ${current.buildNumber})',
+              style: Theme.of(dialogCtx).textTheme.bodySmall,
+            ),
+            if (latest.releaseNotes.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                'What\'s new:',
+                style: Theme.of(dialogCtx)
+                    .textTheme
+                    .labelLarge
+                    ?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              Text(latest.releaseNotes),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: const Text('Later'),
+          ),
+          FilledButton.icon(
+            icon: const Icon(Icons.download),
+            label: const Text('Download Update'),
+            onPressed: () async {
+              Navigator.of(dialogCtx).pop();
+              final opened = await AppUpdateService.instance
+                  .openDownloadUrl(latest.downloadUrl);
+              if (!opened) {
+                messenger.showSnackBar(
+                  const SnackBar(
+                    content: Text('Could not open the download link.'),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+              }
+            },
+          ),
+        ],
       ),
     );
   }
