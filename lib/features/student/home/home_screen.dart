@@ -60,7 +60,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadDashboardStats() async {
     int bookmarks = 0;
     try {
-      bookmarks = LocalStorageService.instance.getBookmarkedQuestionIds().length;
+      bookmarks =
+          LocalStorageService.instance.getBookmarkedQuestionIds().length;
     } catch (_) {}
 
     if (mounted) {
@@ -136,7 +137,8 @@ class _HomeScreenState extends State<HomeScreen> {
           }
         }
         final overallAcc = totalQ > 0 ? (totalCorrect / totalQ) * 100.0 : 0.0;
-        final mocks = userResults.where((r) => r.mode == ExamMode.mock).toList();
+        final mocks =
+            userResults.where((r) => r.mode == ExamMode.mock).toList();
         double mockScore = overallAcc;
         if (mocks.isNotEmpty) {
           mockScore =
@@ -208,13 +210,10 @@ class _HomeScreenState extends State<HomeScreen> {
         ? user!.username[0].toUpperCase()
         : firstName[0].toUpperCase();
 
-    final summaryLine = topics
-        .take(3)
-        .map((t) {
-          final pct = _categoryAccuracy[t];
-          return '${_shortTopicLabel(t)} ${pct != null ? '${pct.round()}%' : '—'}';
-        })
-        .join(' · ');
+    final summaryLine = topics.take(3).map((t) {
+      final pct = _categoryAccuracy[t];
+      return '${_shortTopicLabel(t)} ${pct != null ? '${pct.round()}%' : '—'}';
+    }).join(' · ');
 
     return Scaffold(
       appBar: AppBar(
@@ -293,10 +292,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                         runSpacing: AppSpacing.xs,
                                         children: [
                                           _StatusPill(
-                                            label: (user?.role ??
-                                                    UserRole.student)
-                                                .value
-                                                .toUpperCase(),
+                                            label:
+                                                (user?.role ?? UserRole.student)
+                                                    .value
+                                                    .toUpperCase(),
                                             background:
                                                 scheme.secondaryContainer,
                                             foreground:
@@ -307,8 +306,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                             label: (user?.status ??
                                                     AccountStatus.inactive)
                                                 .label,
-                                            background: correctColor
-                                                .withValues(alpha: 0.16),
+                                            background: correctColor.withValues(
+                                                alpha: 0.16),
                                             foreground: correctColor,
                                           ),
                                         ],
@@ -329,15 +328,15 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ),
                                     Text(
                                       'Readiness',
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
+                                      style:
+                                          theme.textTheme.bodySmall?.copyWith(
                                         color: scheme.onSurfaceVariant,
                                       ),
                                     ),
                                     Text(
                                       'Target: 80%',
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
+                                      style:
+                                          theme.textTheme.bodySmall?.copyWith(
                                         color: scheme.onSurfaceVariant,
                                       ),
                                     ),
@@ -394,8 +393,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                                 decoration: BoxDecoration(
                                   color: scheme.surfaceContainerLowest,
-                                  borderRadius:
-                                      BorderRadius.circular(AppSpacing.radiusSm),
+                                  borderRadius: BorderRadius.circular(
+                                      AppSpacing.radiusSm),
                                   border:
                                       Border.all(color: scheme.outlineVariant),
                                 ),
@@ -524,13 +523,70 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(height: AppSpacing.md),
                     ],
+                    // Monthly Rankings Banner
+                    Card(
+                      child: InkWell(
+                        borderRadius:
+                            BorderRadius.circular(AppSpacing.radiusMd),
+                        onTap: () =>
+                            _navigateAndRefresh(const RankingsScreen()),
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: Colors.amber.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(
+                                    AppSpacing.radiusSm,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.emoji_events,
+                                  color: Colors.amber,
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Monthly Rankings',
+                                      style:
+                                          theme.textTheme.titleSmall?.copyWith(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    Text(
+                                      '40 random questions · 30s/Q · Resets monthly',
+                                      style:
+                                          theme.textTheme.bodySmall?.copyWith(
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
 
                     // Interactive Study Launcher
                     Container(
                       padding: const EdgeInsets.all(AppSpacing.md),
                       decoration: BoxDecoration(
                         color: scheme.surfaceContainerLowest,
-                        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+                        borderRadius:
+                            BorderRadius.circular(AppSpacing.radiusLg),
                         border: Border.all(color: scheme.outlineVariant),
                       ),
                       child: Column(
@@ -569,7 +625,6 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                           const SizedBox(height: AppSpacing.md),
-
                           Text(
                             'Select topic',
                             style: theme.textTheme.labelMedium?.copyWith(
@@ -614,7 +669,6 @@ class _HomeScreenState extends State<HomeScreen> {
                             ],
                           ),
                           const SizedBox(height: AppSpacing.md),
-
                           FilledButton.icon(
                             style: FilledButton.styleFrom(
                               minimumSize: const Size.fromHeight(48),
@@ -783,63 +837,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                     ),
                     const SizedBox(height: AppSpacing.md),
-
-                    // Monthly Rankings Banner
-                    Card(
-                      child: InkWell(
-                        borderRadius:
-                            BorderRadius.circular(AppSpacing.radiusMd),
-                        onTap: () =>
-                            _navigateAndRefresh(const RankingsScreen()),
-                        child: Padding(
-                          padding: const EdgeInsets.all(AppSpacing.md),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 42,
-                                height: 42,
-                                decoration: BoxDecoration(
-                                  color: Colors.amber.withValues(alpha: 0.16),
-                                  borderRadius: BorderRadius.circular(
-                                    AppSpacing.radiusSm,
-                                  ),
-                                ),
-                                child: const Icon(
-                                  Icons.emoji_events,
-                                  color: Colors.amber,
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.md),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Monthly Rankings',
-                                      style:
-                                          theme.textTheme.titleSmall?.copyWith(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    Text(
-                                      '40 random questions · 30s/Q · Resets monthly',
-                                      style:
-                                          theme.textTheme.bodySmall?.copyWith(
-                                        color: scheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Icon(
-                                Icons.chevron_right,
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -1173,9 +1170,8 @@ class _DailyStreakStrip extends StatelessWidget {
             : scheme.surfaceContainerLowest,
         borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
         border: Border.all(
-          color: (unlocked || progress > 0)
-              ? activeBorder
-              : scheme.outlineVariant,
+          color:
+              (unlocked || progress > 0) ? activeBorder : scheme.outlineVariant,
         ),
       ),
       child: Row(
