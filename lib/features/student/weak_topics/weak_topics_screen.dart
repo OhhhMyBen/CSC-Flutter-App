@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../app/constants/firebase_paths.dart';
+import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/helpers/map_parsing.dart';
 import '../../../models/weak_topic_model.dart';
@@ -136,35 +137,58 @@ class _WeakTopicsScreenState extends State<WeakTopicsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Card(
-                            color: Colors.orange.shade50,
-                            child: Padding(
-                              padding: const EdgeInsets.all(AppSpacing.md),
-                              child: Row(
-                                children: [
-                                  Icon(Icons.psychology, color: Colors.orange.shade800, size: 36),
-                                  const SizedBox(width: AppSpacing.md),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          '$unmasteredCount Target Question(s)',
-                                          style: theme.textTheme.titleMedium?.copyWith(
-                                            fontWeight: FontWeight.bold,
-                                            color: Colors.orange.shade900,
-                                          ),
-                                        ),
-                                        const Text(
-                                          'Questions answered incorrectly in practice or exams are automatically added here.',
-                                          style: TextStyle(fontSize: 12),
-                                        ),
-                                      ],
-                                    ),
+                          Builder(
+                            builder: (context) {
+                              final warningColor = AppColors.warning(context);
+                              final scheme = theme.colorScheme;
+                              return Card(
+                                color: warningColor.withValues(alpha: 0.14),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius:
+                                      BorderRadius.circular(AppSpacing.radiusMd),
+                                  side: BorderSide(
+                                    color: warningColor.withValues(alpha: 0.4),
                                   ),
-                                ],
-                              ),
-                            ),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(AppSpacing.md),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.psychology,
+                                        color: warningColor,
+                                        size: 36,
+                                      ),
+                                      const SizedBox(width: AppSpacing.md),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '$unmasteredCount Target Question(s)',
+                                              style: theme.textTheme.titleMedium
+                                                  ?.copyWith(
+                                                fontWeight: FontWeight.bold,
+                                                color: warningColor,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'Questions answered incorrectly in practice or exams are automatically added here.',
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                color: scheme.onSurface,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                           const SizedBox(height: AppSpacing.lg),
 
@@ -187,12 +211,22 @@ class _WeakTopicsScreenState extends State<WeakTopicsScreen> {
                             return Card(
                               margin: const EdgeInsets.only(bottom: AppSpacing.sm),
                               child: ListTile(
-                                leading: CircleAvatar(
-                                  backgroundColor: topic.mastered ? Colors.green.shade100 : Colors.red.shade100,
-                                  child: Icon(
-                                    topic.mastered ? Icons.check : Icons.warning_amber,
-                                    color: topic.mastered ? Colors.green.shade800 : Colors.red.shade800,
-                                  ),
+                                leading: Builder(
+                                  builder: (context) {
+                                    final badgeColor = topic.mastered
+                                        ? AppColors.correct(context)
+                                        : AppColors.wrong(context);
+                                    return CircleAvatar(
+                                      backgroundColor:
+                                          badgeColor.withValues(alpha: 0.16),
+                                      child: Icon(
+                                        topic.mastered
+                                            ? Icons.check
+                                            : Icons.warning_amber,
+                                        color: badgeColor,
+                                      ),
+                                    );
+                                  },
                                 ),
                                 title: Text(
                                   'Category: ${topic.category}',
