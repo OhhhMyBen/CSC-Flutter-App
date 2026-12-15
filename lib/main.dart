@@ -7,6 +7,7 @@ import 'app/startup_error_app.dart';
 import 'core/helpers/app_logger.dart';
 import 'firebase_options.dart';
 import 'services/local_storage_service.dart';
+import 'services/notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,6 +27,7 @@ Future<void> main() async {
   try {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
     await LocalStorageService.instance.init();
+    await NotificationService.instance.init();
   } catch (e, st) {
     AppLogger.error('Startup', 'Initialization failed', error: e, stackTrace: st);
     runApp(const StartupErrorApp(onRetry: main));

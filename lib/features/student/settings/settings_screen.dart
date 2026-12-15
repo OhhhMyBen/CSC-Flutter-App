@@ -8,6 +8,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/settings_provider.dart';
 import '../../../services/app_update_service.dart';
 import '../../../services/firebase_database_service.dart';
+import '../../../services/notification_service.dart';
 
 /// Application settings screen showing user profile info, theme options, and logout.
 class SettingsScreen extends StatelessWidget {
@@ -180,6 +181,10 @@ class SettingsScreen extends StatelessWidget {
 
                 const SizedBox(height: AppSpacing.xl),
 
+                // Daily Streak & Quiz Reminder Card
+                const _DailyReminderCard(),
+                const SizedBox(height: AppSpacing.md),
+
                 // App Updates Card
                 Card(
                   child: ListTile(
@@ -315,6 +320,85 @@ class SettingsScreen extends StatelessWidget {
               }
             },
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DailyReminderCard extends StatefulWidget {
+  const _DailyReminderCard();
+
+  @override
+  State<_DailyReminderCard> createState() => _DailyReminderCardState();
+}
+
+class _DailyReminderCardState extends State<_DailyReminderCard> {
+  late bool _enabled;
+  late TimeOfDay _time;
+
+  @override
+  void initState() {
+    super.initState();
+    _enabled = NotificationService.instance.isEnabled();
+    _time = TimeOfDay(
+      hour: NotificationService.instance.getReminderHour(),
+      minute: NotificationService.instance.getReminderMinute(),
+    );
+  }
+
+  Future<void> _toggle(bool value) async {
+    setState(() => _enabled = value);
+    await NotificationService.instance.setEnabled(value);
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _time,
+      helpText: 'Daily reminder time (before midnight)',
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _time = picked);
+    await NotificationService.instance.setReminderTime(
+      picked.hour,
+      picked.minute,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final formatted = _time.format(context);
+    return Card(
+      child: Column(
+        children: [
+          SwitchListTile(
+            secondary: const Icon(Icons.notifications_active_outlined),
+            title: const Text(
+              'Daily Streak Reminder',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              _enabled
+                  ? 'Reminds you daily at $formatted to protect your streak'
+                  : 'Off — you may miss daily quizzes & streak',
+            ),
+            value: _enabled,
+            onChanged: _toggle,
+          ),
+          if (_enabled) ...[
+            const Divider(height: 1),
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.schedule),
+              title: const Text('Reminder Time'),
+              trailing: TextButton(
+                onPressed: _pickTime,
+                child: Text(formatted),
+              ),
+              onTap: _pickTime,
+            ),
+          ],
         ],
       ),
     );
