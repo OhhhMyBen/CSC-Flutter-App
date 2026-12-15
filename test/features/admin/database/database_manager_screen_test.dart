@@ -11,6 +11,12 @@ class _InMemoryDatabaseService implements FirebaseDatabaseService {
   final Map<String, dynamic> root;
 
   @override
+  Object get serverTimestamp => DateTime.now().toUtc().millisecondsSinceEpoch;
+
+  @override
+  Future<DateTime> getServerNow() async => DateTime.now().toUtc();
+
+  @override
   Future<Object?> getValue(String path) async {
     if (path.isEmpty) return root;
     final parts = path.split('/').where((p) => p.isNotEmpty).toList();

@@ -16,6 +16,7 @@ import '../../../providers/question_provider.dart';
 import '../../../services/firebase_database_service.dart';
 import '../../../services/local_storage_service.dart';
 import '../../../services/ranking_service.dart';
+import '../../../services/server_time_service.dart';
 import '../../../services/streak_service.dart';
 import '../../../widgets/app_logo.dart';
 import '../../admin/admin_dashboard_screen.dart';
@@ -1136,7 +1137,7 @@ class _DailyStreakStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final now = DateTime.now();
+    final now = ServerTimeService.instance.nowUtc();
     final streakCount = streak.streakCountAt(now);
     final unlocked = streak.isUnlockedAt(now);
     final doneToday = streak.isCompletedToday(now);

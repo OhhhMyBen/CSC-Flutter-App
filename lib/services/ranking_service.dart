@@ -5,6 +5,7 @@ import '../core/helpers/map_parsing.dart';
 import '../models/leaderboard_model.dart';
 import 'firebase_database_service.dart';
 import 'local_storage_service.dart';
+import 'server_time_service.dart';
 
 /// Manages Daily Quiz scores, missed-day penalties, monthly leaderboards,
 /// and admin-configurable ranking settings.
@@ -176,6 +177,7 @@ class RankingService {
     int? missedDayPenalty,
     FirebaseDatabaseService? db,
   }) async {
+    final trustedNow = await ServerTimeService.instance.getTrustedNow(db: db);
     final penalty =
         missedDayPenalty ?? await getMissedDayPenalty(db: db);
     final entries = <LeaderboardModel>[];
@@ -197,6 +199,7 @@ class RankingService {
         a,
         b,
         missedDayPenalty: penalty,
+        now: trustedNow,
       ),
     );
     return entries;
@@ -242,6 +245,8 @@ class RankingService {
     FirebaseDatabaseService? db,
     DateTime? now,
   }) async {
+    final trustedNow =
+        now ?? await ServerTimeService.instance.getTrustedNow(db: db);
     final penalty = await getMissedDayPenalty(db: db);
     final existing = await getUserAttempt(monthKey, uid, db: db) ??
         LeaderboardModel(
@@ -250,10 +255,14 @@ class RankingService {
           accuracy: 0,
           bestMockScore: 0,
           completedExams: 0,
-          updatedAt: (now ?? DateTime.now()).toUtc(),
+          updatedAt: trustedNow.toUtc(),
           monthKey: monthKey,
           totalQuestions: 0,
         );
+
+    if (existing.isCompletedToday(trustedNow)) {
+      return (entry: existing, penaltyApplied: 0);
+    }
 
     final result = existing.applyDailyQuiz(
       uid: uid,
@@ -264,14 +273,15 @@ class RankingService {
       todayTotal: todayTotal,
       todayTimeSeconds: todayTimeSeconds,
       missedDayPenalty: penalty,
-      now: now,
+      now: trustedNow,
     );
 
     await submitEntry(result.entry, db: db);
     return result;
   }
 
-  /// Persists a user's monthly ranked entry locally and to Firebase.
+  /// Persists a user's monthly ranked entry locally and to Firebase with an
+  /// authoritative `ServerValue.timestamp`.
   Future<void> submitEntry(
     LeaderboardModel entry, {
     FirebaseDatabaseService? db,
@@ -279,12 +289,15 @@ class RankingService {
     await saveLocalAttempt(entry);
     if (db != null && entry.uid.isNotEmpty && entry.uid != 'anonymous') {
       final monthKey = entry.monthKey.isEmpty
-          ? LeaderboardModel.currentMonthKey()
+          ? LeaderboardModel.currentMonthKey(ServerTimeService.instance.nowUtc())
           : entry.monthKey;
       try {
         await db.set(
           FirebasePaths.monthlyLeaderboardEntry(monthKey, entry.uid),
-          entry.toMap(),
+          {
+            ...entry.toMap(),
+            'serverUpdatedAt': db.serverTimestamp,
+          },
         );
       } catch (_) {}
     }

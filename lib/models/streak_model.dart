@@ -25,12 +25,16 @@ class StreakModel {
 
   final int longestStreak;
 
-  /// Formats a [DateTime] as a local `yyyy-MM-dd` string.
+  /// Formats a [DateTime] as a canonical `yyyy-MM-dd` string.
+  ///
+  /// UTC timestamps (e.g. from Firebase server time) are shifted to fixed
+  /// UTC+8 (Philippine Standard Time) so changing the device timezone cannot
+  /// alter streak or daily-quiz boundaries.
   static String formatDate(DateTime dt) {
-    final local = dt.toLocal();
-    final y = local.year.toString().padLeft(4, '0');
-    final m = local.month.toString().padLeft(2, '0');
-    final d = local.day.toString().padLeft(2, '0');
+    final canonical = dt.isUtc ? dt.add(const Duration(hours: 8)) : dt;
+    final y = canonical.year.toString().padLeft(4, '0');
+    final m = canonical.month.toString().padLeft(2, '0');
+    final d = canonical.day.toString().padLeft(2, '0');
     return '$y-$m-$d';
   }
 
@@ -47,8 +51,8 @@ class StreakModel {
   }
 
   static DateTime _localDateOnly(DateTime dt) {
-    final local = dt.toLocal();
-    return DateTime.utc(local.year, local.month, local.day);
+    final canonical = dt.isUtc ? dt.add(const Duration(hours: 8)) : dt;
+    return DateTime.utc(canonical.year, canonical.month, canonical.day);
   }
 
   /// Number of active consecutive days as of [now] (0 if missed a day).
@@ -107,10 +111,18 @@ class StreakModel {
   }
 
   factory StreakModel.fromMap(Map<String, dynamic> map) {
+    final serverEpoch = map['serverUpdatedAt'];
+    String? serverDate;
+    if (serverEpoch is num && serverEpoch > 0) {
+      final serverUtc =
+          DateTime.fromMillisecondsSinceEpoch(serverEpoch.toInt(), isUtc: true);
+      serverDate = formatDate(serverUtc);
+    }
     final rawLast = asString(map['lastActiveDate']);
+    final effectiveLast = serverDate ?? (rawLast.isEmpty ? null : rawLast);
     return StreakModel(
       consecutiveDays: asInt(map['consecutiveDays']),
-      lastActiveDate: rawLast.isEmpty ? null : rawLast,
+      lastActiveDate: effectiveLast,
       longestStreak: asInt(map['longestStreak']),
     );
   }

@@ -58,11 +58,12 @@ class LeaderboardModel {
   /// Number of Daily Quizzes completed in [monthKey].
   final int daysCompleted;
 
-  /// Returns `yyyy-MM` for [dt] (defaults to local `DateTime.now()`).
+  /// Returns `yyyy-MM` for [dt] (UTC values use fixed UTC+8 canonical time).
   static String currentMonthKey([DateTime? dt]) {
-    final local = (dt ?? DateTime.now()).toLocal();
-    final y = local.year.toString().padLeft(4, '0');
-    final m = local.month.toString().padLeft(2, '0');
+    final ref = dt ?? DateTime.now().toUtc();
+    final canonical = ref.isUtc ? ref.add(const Duration(hours: 8)) : ref;
+    final y = canonical.year.toString().padLeft(4, '0');
+    final m = canonical.month.toString().padLeft(2, '0');
     return '$y-$m';
   }
 
@@ -78,8 +79,8 @@ class LeaderboardModel {
   }
 
   static DateTime _localDateOnly(DateTime dt) {
-    final local = dt.toLocal();
-    return DateTime.utc(local.year, local.month, local.day);
+    final canonical = dt.isUtc ? dt.add(const Duration(hours: 8)) : dt;
+    return DateTime.utc(canonical.year, canonical.month, canonical.day);
   }
 
   /// Calculates points for one question in the 30s Daily Quiz.
@@ -194,7 +195,16 @@ class LeaderboardModel {
   }
 
   factory LeaderboardModel.fromMap(Map<String, dynamic> map, {String? uid}) {
+    final serverEpoch = map['serverUpdatedAt'];
+    String? serverDate;
+    if (serverEpoch is num && serverEpoch > 0) {
+      final serverUtc =
+          DateTime.fromMillisecondsSinceEpoch(serverEpoch.toInt(), isUtc: true);
+      serverDate = StreakModel.formatDate(serverUtc);
+    }
     final rawLastDate = asString(map['lastDailyQuizDate']);
+    final effectiveLastDate =
+        serverDate ?? (rawLastDate.isEmpty ? null : rawLastDate);
     return LeaderboardModel(
       uid: asString(map['uid'], uid ?? ''),
       displayName: asString(map['displayName'], 'Reviewer'),
@@ -207,7 +217,7 @@ class LeaderboardModel {
       correctCount: asInt(map['correctCount']),
       totalQuestions: asInt(map['totalQuestions'], 0),
       totalTimeSeconds: asInt(map['totalTimeSeconds']),
-      lastDailyQuizDate: rawLastDate.isEmpty ? null : rawLastDate,
+      lastDailyQuizDate: effectiveLastDate,
       daysCompleted: asInt(map['daysCompleted']),
     );
   }

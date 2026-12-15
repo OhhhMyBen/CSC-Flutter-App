@@ -13,6 +13,19 @@ class FirebaseDatabaseService {
 
   final FirebaseDatabase _db;
 
+  /// Sentinel that Firebase Realtime Database replaces with its authoritative
+  /// server epoch timestamp (milliseconds since epoch).
+  Object get serverTimestamp => ServerValue.timestamp;
+
+  /// Returns the current Firebase server time in UTC using `.info/serverTimeOffset`.
+  Future<DateTime> getServerNow() {
+    return guardFirebase(_tag, () async {
+      final snapshot = await _db.ref('.info/serverTimeOffset').get();
+      final offsetMs = (snapshot.value as num?)?.toInt() ?? 0;
+      return DateTime.now().toUtc().add(Duration(milliseconds: offsetMs));
+    });
+  }
+
   /// Reads the value at [path] (null when it does not exist).
   Future<Object?> getValue(String path) {
     return guardFirebase(_tag, () async {

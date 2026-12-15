@@ -89,5 +89,17 @@ void main() {
       expect(roundTripped.lastActiveDate, '2026-12-13');
       expect(roundTripped.longestStreak, 2);
     });
+
+    test('prefers Firebase serverUpdatedAt over spoofed lastActiveDate', () {
+      // Server time: 2026-12-15T06:00:00Z -> 2026-12-15 14:00 UTC+8
+      final serverEpoch = DateTime.utc(2026, 12, 15, 6, 0).millisecondsSinceEpoch;
+      final parsed = StreakModel.fromMap({
+        'consecutiveDays': 3,
+        'lastActiveDate': '2099-01-01', // spoofed client date
+        'longestStreak': 1,
+        'serverUpdatedAt': serverEpoch,
+      });
+      expect(parsed.lastActiveDate, '2026-12-15');
+    });
   });
 }

@@ -10,6 +10,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/question_provider.dart';
 import '../../../services/firebase_database_service.dart';
 import '../../../services/ranking_service.dart';
+import '../../../services/server_time_service.dart';
 import 'ranked_exam_screen.dart';
 
 /// Monthly Rankings & 30-second Ranked Challenge screen.
@@ -47,7 +48,9 @@ class _RankingsScreenState extends State<RankingsScreen> {
   @override
   void initState() {
     super.initState();
-    _monthKey = LeaderboardModel.currentMonthKey();
+    _monthKey = LeaderboardModel.currentMonthKey(
+      ServerTimeService.instance.nowUtc(),
+    );
     _loadRankings();
   }
 
@@ -91,7 +94,8 @@ class _RankingsScreenState extends State<RankingsScreen> {
   }
 
   Future<void> _startRankedChallenge() async {
-    if (_starting || (_myAttempt?.isCompletedToday() ?? false)) return;
+    final trustedNow = ServerTimeService.instance.nowUtc();
+    if (_starting || (_myAttempt?.isCompletedToday(trustedNow) ?? false)) return;
     setState(() => _starting = true);
 
     try {
@@ -220,7 +224,10 @@ class _RankingsScreenState extends State<RankingsScreen> {
                                     ),
                                   ),
                                   const SizedBox(height: AppSpacing.md),
-                                  if (!(_myAttempt?.isCompletedToday() ?? false))
+                                  if (!(_myAttempt?.isCompletedToday(
+                                        ServerTimeService.instance.nowUtc(),
+                                      ) ??
+                                      false))
                                     SizedBox(
                                       width: double.infinity,
                                       child: FilledButton.icon(
@@ -273,8 +280,8 @@ class _RankingsScreenState extends State<RankingsScreen> {
                                               children: [
                                                 Text(
                                                   myRank != null
-                                                      ? 'Your Rank: #$myRank · ${_myAttempt!.effectiveScoreAt(missedDayPenalty: _missedPenalty)} pts'
-                                                      : 'Done Today · ${_myAttempt!.effectiveScoreAt(missedDayPenalty: _missedPenalty)} pts',
+                                                      ? 'Your Rank: #$myRank · ${_myAttempt!.effectiveScoreAt(missedDayPenalty: _missedPenalty, now: ServerTimeService.instance.nowUtc())} pts'
+                                                      : 'Done Today · ${_myAttempt!.effectiveScoreAt(missedDayPenalty: _missedPenalty, now: ServerTimeService.instance.nowUtc())} pts',
                                                   style: theme
                                                       .textTheme.labelLarge
                                                       ?.copyWith(
@@ -390,11 +397,11 @@ class _RankingsScreenState extends State<RankingsScreen> {
                                           ),
                                         ),
                                         subtitle: Text(
-                                          '${entry.daysCompleted}d · ${entry.correctCount}/${entry.totalQuestions} (${entry.accuracy.toStringAsFixed(0)}%)${entry.missedDaysAt() > 0 && _missedPenalty > 0 ? ' · -${entry.missedDaysAt() * _missedPenalty} missed' : ''}',
+                                          '${entry.daysCompleted}d · ${entry.correctCount}/${entry.totalQuestions} (${entry.accuracy.toStringAsFixed(0)}%)${entry.missedDaysAt(ServerTimeService.instance.nowUtc()) > 0 && _missedPenalty > 0 ? ' · -${entry.missedDaysAt(ServerTimeService.instance.nowUtc()) * _missedPenalty} missed' : ''}',
                                           style: theme.textTheme.bodySmall,
                                         ),
                                         trailing: Text(
-                                          '${entry.effectiveScoreAt(missedDayPenalty: _missedPenalty)} pts',
+                                          '${entry.effectiveScoreAt(missedDayPenalty: _missedPenalty, now: ServerTimeService.instance.nowUtc())} pts',
                                           style: theme.textTheme.titleSmall
                                               ?.copyWith(
                                             color: scheme.primary,

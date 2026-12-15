@@ -181,5 +181,18 @@ void main() {
       expect(entry.missedDaysAt(day14), 3);
       expect(entry.effectiveScoreAt(missedDayPenalty: 500, now: day14), 0);
     });
+
+    test('prefers Firebase serverUpdatedAt over spoofed lastDailyQuizDate', () {
+      // Server time: 2026-12-15T06:00:00Z -> 2026-12-15 14:00 UTC+8
+      final serverEpoch = DateTime.utc(2026, 12, 15, 6, 0).millisecondsSinceEpoch;
+      final parsed = LeaderboardModel.fromMap({
+        'uid': 'u1',
+        'displayName': 'Ana R.',
+        'score': 500,
+        'lastDailyQuizDate': '2099-01-01', // spoofed client date
+        'serverUpdatedAt': serverEpoch,
+      });
+      expect(parsed.lastDailyQuizDate, '2026-12-15');
+    });
   });
 }
