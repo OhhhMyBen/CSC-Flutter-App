@@ -11,6 +11,7 @@ import '../../../providers/question_provider.dart';
 import '../../../services/firebase_database_service.dart';
 import '../../../services/ranking_service.dart';
 import '../../../services/server_time_service.dart';
+import '../../../widgets/skeleton_card.dart';
 import 'ranked_exam_screen.dart';
 
 /// Monthly Rankings & 30-second Ranked Challenge screen.
@@ -161,7 +162,7 @@ class _RankingsScreenState extends State<RankingsScreen> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const SkeletonList(count: 5)
           : RefreshIndicator(
               onRefresh: _loadRankings,
               child: ListView(

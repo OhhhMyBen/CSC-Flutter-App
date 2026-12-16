@@ -4,7 +4,10 @@ import 'package:provider/provider.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../models/question_model.dart';
+import '../../../providers/auth_provider.dart';
 import '../../../providers/question_provider.dart';
+import '../../../services/bookmark_service.dart';
+import '../../../services/firebase_database_service.dart';
 import '../../../services/local_storage_service.dart';
 import '../../../widgets/empty_state.dart';
 import '../../../widgets/loading_widget.dart';
@@ -44,18 +47,22 @@ class _BookmarkedQuestionsScreenState extends State<BookmarkedQuestionsScreen> {
   }
 
   Future<void> _removeBookmark(String questionId) async {
+    String? uid;
+    FirebaseDatabaseService? db;
     try {
-      final updated =
-          await LocalStorageService.instance.toggleBookmarkedQuestion(questionId);
-      if (mounted) {
-        setState(() => _bookmarkedIds = updated);
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _bookmarkedIds = Set<String>.from(_bookmarkedIds)..remove(questionId);
-        });
-      }
+      uid = context.read<AuthProvider>().user?.id;
+    } catch (_) {}
+    try {
+      db = context.read<FirebaseDatabaseService>();
+    } catch (_) {}
+
+    final updated = await BookmarkService.instance.toggleBookmark(
+      questionId,
+      uid: uid,
+      db: db,
+    );
+    if (mounted) {
+      setState(() => _bookmarkedIds = updated);
     }
   }
 

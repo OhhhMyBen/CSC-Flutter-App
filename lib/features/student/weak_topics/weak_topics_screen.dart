@@ -9,6 +9,7 @@ import '../../../models/weak_topic_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/question_provider.dart';
 import '../../../services/firebase_database_service.dart';
+import '../../../widgets/skeleton_card.dart';
 import '../practice/practice_session_screen.dart';
 
 /// Screen listing weak topics and high-error questions for targeted spaced-repetition practice.
@@ -109,7 +110,7 @@ class _WeakTopicsScreenState extends State<WeakTopicsScreen> {
       ),
       body: SafeArea(
         child: _loading
-            ? const Center(child: CircularProgressIndicator())
+            ? const SkeletonList(count: 5)
             : _weakTopics.isEmpty
                 ? Center(
                     child: Padding(

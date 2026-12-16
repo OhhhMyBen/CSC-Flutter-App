@@ -13,6 +13,8 @@ import '../../../models/streak_model.dart';
 import '../../../models/user_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/question_provider.dart';
+import '../../../services/app_update_service.dart';
+import '../../../services/bookmark_service.dart';
 import '../../../services/firebase_database_service.dart';
 import '../../../services/local_storage_service.dart';
 import '../../../services/offline_sync_service.dart';
@@ -55,6 +57,9 @@ class _HomeScreenState extends State<HomeScreen> {
   ExamSessionModel? _savedSession;
   StreakModel _streak = const StreakModel();
   int _rankingQuestionCount = LeaderboardModel.questionLimit;
+  AppUpdateInfo? _availableUpdate;
+  bool _updateBannerDismissed = false;
+  bool _forceDialogShown = false;
 
   @override
   void initState() {
@@ -106,11 +111,32 @@ class _HomeScreenState extends State<HomeScreen> {
       final streak = await StreakService.instance.loadStreak(uid, db: db);
       final rankingCount =
           await RankingService.instance.getMonthlyQuestionCount(db: db);
+      final syncedBookmarks =
+          await BookmarkService.instance.syncBookmarks(uid, db: db);
+      final currentVer =
+          await AppUpdateService.instance.getCurrentVersionInfo();
+      final latestUpdate =
+          await AppUpdateService.instance.fetchLatestUpdate(db: db);
+      final hasUpdate = latestUpdate != null &&
+          latestUpdate.isNewerThan(
+            currentVersion: currentVer.version,
+            currentBuildNumber: currentVer.buildNumber,
+          );
       if (mounted) {
         setState(() {
           _streak = streak;
           _rankingQuestionCount = rankingCount;
+          _bookmarkCount = syncedBookmarks.length;
+          _availableUpdate = hasUpdate ? latestUpdate : null;
         });
+        if (hasUpdate &&
+            latestUpdate.forceUpdate &&
+            !_forceDialogShown) {
+          _forceDialogShown = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _showForceUpdateDialog(latestUpdate);
+          });
+        }
       }
       if (qProvider.allQuestionsByCategory.isEmpty) {
         await qProvider.loadAllQuestions(activeOnly: false);
@@ -185,6 +211,49 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _showForceUpdateDialog(AppUpdateInfo update) async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.system_update, color: Colors.orange),
+              SizedBox(width: AppSpacing.sm),
+              Expanded(child: Text('Update Required')),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Version v${update.latestVersion} (build ${update.buildNumber}) is required to continue using CSC Reviewer.',
+              ),
+              if (update.releaseNotes.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  update.releaseNotes,
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            FilledButton.icon(
+              icon: const Icon(Icons.download),
+              label: const Text('Download Update'),
+              onPressed: () =>
+                  AppUpdateService.instance.openDownloadUrl(update.downloadUrl),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _navigateAndRefresh(Widget screen) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => screen),
@@ -214,8 +283,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
     List<String> topics = _defaultTopics;
     int totalQuestionCount = 0;
+    bool usingCachedQuestions = false;
     try {
-      final map = context.watch<QuestionProvider>().allQuestionsByCategory;
+      final qp = context.watch<QuestionProvider>();
+      usingCachedQuestions = qp.isUsingCachedData;
+      final map = qp.allQuestionsByCategory;
       if (map.isNotEmpty) {
         topics = map.keys.toList()..sort();
         totalQuestionCount = map.values.fold(0, (sum, l) => sum + l.length);
@@ -270,6 +342,86 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (usingCachedQuestions) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.sm,
+                          vertical: AppSpacing.xs,
+                        ),
+                        decoration: BoxDecoration(
+                          color: warningColor.withValues(alpha: 0.14),
+                          borderRadius:
+                              BorderRadius.circular(AppSpacing.radiusSm),
+                          border: Border.all(
+                            color: warningColor.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.cloud_off,
+                                size: 16, color: warningColor),
+                            const SizedBox(width: AppSpacing.xs),
+                            Expanded(
+                              child: Text(
+                                'Offline mode · Using cached questions',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: scheme.onSurface,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    if (_availableUpdate != null &&
+                        !_updateBannerDismissed) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.sm,
+                          vertical: AppSpacing.xs,
+                        ),
+                        decoration: BoxDecoration(
+                          color: correctColor.withValues(alpha: 0.14),
+                          borderRadius:
+                              BorderRadius.circular(AppSpacing.radiusSm),
+                          border: Border.all(
+                            color: correctColor.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.system_update,
+                                size: 18, color: correctColor),
+                            const SizedBox(width: AppSpacing.xs),
+                            Expanded(
+                              child: Text(
+                                'Update v${_availableUpdate!.latestVersion} available',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: scheme.onSurface,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => AppUpdateService.instance
+                                  .openDownloadUrl(
+                                      _availableUpdate!.downloadUrl),
+                              child: const Text('Download'),
+                            ),
+                            if (!_availableUpdate!.forceUpdate)
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.close, size: 16),
+                                onPressed: () => setState(
+                                    () => _updateBannerDismissed = true),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
                     // Profile & Readiness Hero Card
                     Card(
                       child: Padding(

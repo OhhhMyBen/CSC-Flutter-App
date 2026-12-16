@@ -13,6 +13,7 @@ class AppUpdateInfo {
     required this.downloadUrl,
     this.releaseNotes = '',
     this.updatedAt = '',
+    this.forceUpdate = false,
   });
 
   final String latestVersion;
@@ -20,6 +21,7 @@ class AppUpdateInfo {
   final String downloadUrl;
   final String releaseNotes;
   final String updatedAt;
+  final bool forceUpdate;
 
   bool get hasValidUrl {
     final uri = Uri.tryParse(downloadUrl.trim());
@@ -65,6 +67,8 @@ class AppUpdateInfo {
         downloadUrl: asString(map['downloadUrl']).trim(),
         releaseNotes: asString(map['releaseNotes']).trim(),
         updatedAt: asString(map['updatedAt']).trim(),
+        forceUpdate: map['forceUpdate'] == true ||
+            map['forceUpdate']?.toString().toLowerCase() == 'true',
       );
 
   Map<String, dynamic> toMap() => {
@@ -72,6 +76,7 @@ class AppUpdateInfo {
         'buildNumber': buildNumber,
         'downloadUrl': downloadUrl.trim(),
         'releaseNotes': releaseNotes.trim(),
+        'forceUpdate': forceUpdate,
         'updatedAt': updatedAt.isEmpty
             ? DateTime.now().toUtc().toIso8601String()
             : updatedAt,

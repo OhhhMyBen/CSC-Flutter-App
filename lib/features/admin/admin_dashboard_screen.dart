@@ -217,6 +217,7 @@ class AdminDashboardScreen extends StatelessWidget {
     final notesCtrl = TextEditingController(text: existing?.releaseNotes ?? '');
     String? errorText;
     bool saving = false;
+    bool forceUpdate = existing?.forceUpdate ?? false;
 
     await showDialog<void>(
       context: context,
@@ -279,6 +280,19 @@ class AdminDashboardScreen extends StatelessWidget {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                const SizedBox(height: AppSpacing.xs),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Force Update'),
+                  subtitle: const Text(
+                    'Require users to download this version before continuing',
+                    style: TextStyle(fontSize: 11),
+                  ),
+                  value: forceUpdate,
+                  onChanged: saving
+                      ? null
+                      : (v) => setStateDialog(() => forceUpdate = v),
+                ),
                 if (errorText != null) ...[
                   const SizedBox(height: AppSpacing.sm),
                   Text(
@@ -318,6 +332,7 @@ class AdminDashboardScreen extends StatelessWidget {
                         buildNumber: build,
                         downloadUrl: url,
                         releaseNotes: notes,
+                        forceUpdate: forceUpdate,
                       );
                       if (!info.hasValidUrl) {
                         setStateDialog(

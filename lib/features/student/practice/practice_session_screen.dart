@@ -15,6 +15,7 @@ import '../../../models/streak_model.dart';
 import '../../../models/tracked_question_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../repositories/user_repository.dart';
+import '../../../services/bookmark_service.dart';
 import '../../../services/firebase_database_service.dart';
 import '../../../services/local_storage_service.dart';
 import '../../../services/offline_sync_service.dart';
@@ -113,22 +114,22 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
 
   Future<void> _toggleFlag() async {
     final qId = _currentQuestion.id;
+    String? uid;
+    FirebaseDatabaseService? db;
     try {
-      final updated =
-          await LocalStorageService.instance.toggleBookmarkedQuestion(qId);
-      if (mounted) {
-        setState(() => _flagged = updated);
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          if (_flagged.contains(qId)) {
-            _flagged.remove(qId);
-          } else {
-            _flagged.add(qId);
-          }
-        });
-      }
+      uid = context.read<AuthProvider>().user?.id;
+    } catch (_) {}
+    try {
+      db = context.read<FirebaseDatabaseService>();
+    } catch (_) {}
+
+    final updated = await BookmarkService.instance.toggleBookmark(
+      qId,
+      uid: uid,
+      db: db,
+    );
+    if (mounted) {
+      setState(() => _flagged = updated);
     }
   }
 

@@ -90,6 +90,10 @@ class LocalStorageService {
     return list == null ? <String>{} : list.toSet();
   }
 
+  Future<void> setBookmarkedQuestionIds(Set<String> ids) async {
+    await _store.setStringList(_bookmarkedQuestionsKey, ids.toList());
+  }
+
   Future<Set<String>> toggleBookmarkedQuestion(String questionId) async {
     final current = getBookmarkedQuestionIds();
     if (current.contains(questionId)) {
