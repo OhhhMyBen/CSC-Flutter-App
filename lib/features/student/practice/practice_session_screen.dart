@@ -17,6 +17,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../repositories/user_repository.dart';
 import '../../../services/firebase_database_service.dart';
 import '../../../services/local_storage_service.dart';
+import '../../../services/offline_sync_service.dart';
 import '../../../services/streak_service.dart';
 import '../../../widgets/report_question_dialog.dart';
 
@@ -299,10 +300,17 @@ class _PracticeSessionScreenState extends State<PracticeSessionScreen> {
       StreakModel? updatedStreak;
       try {
         if (dbService != null && uid.isNotEmpty && uid != 'anonymous') {
-          await dbService.set(
-            FirebasePaths.examResult(practiceResult.id),
-            practiceResult.toMap(),
-          );
+          try {
+            await dbService.set(
+              FirebasePaths.examResult(practiceResult.id),
+              practiceResult.toMap(),
+            );
+          } catch (_) {
+            await OfflineSyncService.instance
+                .enqueueExamResult(practiceResult);
+          }
+        } else if (uid.isNotEmpty && uid != 'anonymous') {
+          await OfflineSyncService.instance.enqueueExamResult(practiceResult);
         }
         if (userRepo != null && uid.isNotEmpty && uid != 'anonymous') {
           final userKey = await userRepo.resolveUserKey(

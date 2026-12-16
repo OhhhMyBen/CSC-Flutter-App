@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../core/errors/app_exception.dart';
 import '../models/question_model.dart';
 import '../repositories/question_repository.dart';
+import '../services/local_storage_service.dart';
 
 class QuestionProvider extends ChangeNotifier {
   QuestionProvider({required QuestionRepository questionRepository})
@@ -16,6 +17,7 @@ class QuestionProvider extends ChangeNotifier {
   Map<String, List<QuestionModel>> _allQuestionsByCategory = {};
   bool _isLoading = false;
   bool _isSaving = false;
+  bool _isUsingCachedData = false;
   String? _errorMessage;
   String? _selectedCategory;
   String? _selectedDifficulty;
@@ -28,6 +30,14 @@ class QuestionProvider extends ChangeNotifier {
       Map.unmodifiable(_allQuestionsByCategory);
   bool get isLoading => _isLoading;
   bool get isSaving => _isSaving;
+  bool get isUsingCachedData => _isUsingCachedData;
+  DateTime? get lastCachedAt {
+    try {
+      return LocalStorageService.instance.getCachedQuestionsUpdatedAt();
+    } catch (_) {
+      return null;
+    }
+  }
   String? get errorMessage => _errorMessage;
   String? get selectedCategory => _selectedCategory;
   String? get selectedDifficulty => _selectedDifficulty;
@@ -86,13 +96,39 @@ class QuestionProvider extends ChangeNotifier {
         category,
         activeOnly: activeOnly,
       );
+      _isUsingCachedData = false;
     } on AppException catch (e) {
-      _errorMessage = e.message;
+      final cached = _loadCachedCategory(category, activeOnly: activeOnly);
+      if (cached.isNotEmpty) {
+        _questions = cached;
+        _isUsingCachedData = true;
+      } else {
+        _errorMessage = e.message;
+      }
     } catch (e) {
-      _errorMessage = 'Failed to load questions.';
+      final cached = _loadCachedCategory(category, activeOnly: activeOnly);
+      if (cached.isNotEmpty) {
+        _questions = cached;
+        _isUsingCachedData = true;
+      } else {
+        _errorMessage = 'Failed to load questions.';
+      }
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  List<QuestionModel> _loadCachedCategory(
+    String category, {
+    bool activeOnly = false,
+  }) {
+    try {
+      final cached =
+          LocalStorageService.instance.loadCachedQuestions(activeOnly: activeOnly);
+      return cached[category] ?? const [];
+    } catch (_) {
+      return const [];
     }
   }
 
@@ -109,13 +145,36 @@ class QuestionProvider extends ChangeNotifier {
         flatList.addAll(list);
       }
       _questions = flatList;
+      _isUsingCachedData = false;
+      try {
+        await LocalStorageService.instance
+            .saveCachedQuestions(_allQuestionsByCategory);
+      } catch (_) {}
     } on AppException catch (e) {
-      _errorMessage = e.message;
+      if (!_applyCachedAllQuestions(activeOnly: activeOnly)) {
+        _errorMessage = e.message;
+      }
     } catch (e) {
-      _errorMessage = 'Failed to load all questions.';
+      if (!_applyCachedAllQuestions(activeOnly: activeOnly)) {
+        _errorMessage = 'Failed to load all questions.';
+      }
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  bool _applyCachedAllQuestions({bool activeOnly = false}) {
+    try {
+      final cached =
+          LocalStorageService.instance.loadCachedQuestions(activeOnly: activeOnly);
+      if (cached.isEmpty) return false;
+      _allQuestionsByCategory = cached;
+      _questions = cached.values.expand((list) => list).toList();
+      _isUsingCachedData = true;
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 

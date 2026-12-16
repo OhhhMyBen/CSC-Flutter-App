@@ -13,6 +13,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../repositories/user_repository.dart';
 import '../../../services/firebase_database_service.dart';
 import '../../../services/local_storage_service.dart';
+import '../../../services/offline_sync_service.dart';
 import '../../../services/streak_service.dart';
 import '../../../widgets/report_question_dialog.dart';
 import 'mock_exam_result_screen.dart';
@@ -290,7 +291,13 @@ class _MockExamScreenState extends State<MockExamScreen> {
     try {
       final db = context.read<FirebaseDatabaseService>();
       final userRepo = context.read<UserRepository>();
-      await db.set(FirebasePaths.examResult(result.id), result.toMap());
+      try {
+        await db.set(FirebasePaths.examResult(result.id), result.toMap());
+      } catch (_) {
+        if (uid != 'anonymous') {
+          await OfflineSyncService.instance.enqueueExamResult(result);
+        }
+      }
       if (uid != 'anonymous') {
         await userRepo.recordWeakTopicOutcomes(
           uid: uid,
@@ -301,7 +308,9 @@ class _MockExamScreenState extends State<MockExamScreen> {
       await StreakService.instance.recordQuizCompletion(uid, db: db);
       await LocalStorageService.instance.clearExamSession(uid);
     } catch (_) {
-      // Non-blocking fallback
+      if (uid != 'anonymous') {
+        await OfflineSyncService.instance.enqueueExamResult(result);
+      }
     }
 
     if (!mounted) return;

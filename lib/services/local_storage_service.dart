@@ -1,8 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/helpers/app_logger.dart';
+import '../core/helpers/map_parsing.dart';
 import '../models/exam_session_model.dart';
+import '../models/question_model.dart';
 
 /// Thin wrapper over SharedPreferences for lightweight local state:
 /// theme, settings and the in-progress exam session.
@@ -16,6 +20,9 @@ class LocalStorageService {
   static const String themeModeKey = 'theme_mode';
   static const String _examSessionPrefix = 'exam_session_';
   static const String _bookmarkedQuestionsKey = 'bookmarked_questions';
+  static const String _cachedQuestionsKey = 'cached_questions_v1';
+  static const String _cachedQuestionsUpdatedAtKey =
+      'cached_questions_updated_at';
 
   SharedPreferences? _prefs;
 
@@ -92,5 +99,76 @@ class LocalStorageService {
     }
     await _store.setStringList(_bookmarkedQuestionsKey, current.toList());
     return current;
+  }
+
+  // ---- Offline question cache ----
+
+  Future<void> saveCachedQuestions(
+    Map<String, List<QuestionModel>> byCategory,
+  ) async {
+    try {
+      final encoded = <String, List<Map<String, dynamic>>>{};
+      byCategory.forEach((category, list) {
+        encoded[category] = list.map((q) => q.toMap()).toList();
+      });
+      await _store.setString(_cachedQuestionsKey, jsonEncode(encoded));
+      await _store.setString(
+        _cachedQuestionsUpdatedAtKey,
+        DateTime.now().toUtc().toIso8601String(),
+      );
+    } catch (e, st) {
+      AppLogger.error('LocalStorage', 'Failed to cache questions',
+          error: e, stackTrace: st);
+    }
+  }
+
+  Map<String, List<QuestionModel>> loadCachedQuestions({
+    bool activeOnly = false,
+  }) {
+    try {
+      final raw = _store.getString(_cachedQuestionsKey);
+      if (raw == null || raw.isEmpty) return {};
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+
+      final result = <String, List<QuestionModel>>{};
+      decoded.forEach((catKey, value) {
+        final category = catKey.toString();
+        if (value is! List) return;
+        final list = <QuestionModel>[];
+        for (final item in value) {
+          if (item is Map) {
+            final map = toStringMap(item);
+            if (asString(map['category']).isEmpty) {
+              map['category'] = category;
+            }
+            final q = QuestionModel.fromMap(
+              map,
+              id: asString(map['id']),
+            );
+            if (!activeOnly || q.isActive) {
+              list.add(q);
+            }
+          }
+        }
+        if (list.isNotEmpty) {
+          result[category] = list;
+        }
+      });
+      return result;
+    } catch (e, st) {
+      AppLogger.error('LocalStorage', 'Discarding corrupt question cache',
+          error: e, stackTrace: st);
+      return {};
+    }
+  }
+
+  DateTime? getCachedQuestionsUpdatedAt() {
+    try {
+      final raw = _store.getString(_cachedQuestionsUpdatedAtKey);
+      return raw == null || raw.isEmpty ? null : DateTime.tryParse(raw);
+    } catch (_) {
+      return null;
+    }
   }
 }

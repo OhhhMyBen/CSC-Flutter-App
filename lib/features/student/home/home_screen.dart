@@ -15,6 +15,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/question_provider.dart';
 import '../../../services/firebase_database_service.dart';
 import '../../../services/local_storage_service.dart';
+import '../../../services/offline_sync_service.dart';
 import '../../../services/ranking_service.dart';
 import '../../../services/server_time_service.dart';
 import '../../../services/streak_service.dart';
@@ -93,6 +94,15 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final db = context.read<FirebaseDatabaseService>();
       final qProvider = context.read<QuestionProvider>();
+      final synced = await OfflineSyncService.instance.syncPending(db: db);
+      if (synced > 0 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Synced $synced offline item(s) to cloud.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
       final streak = await StreakService.instance.loadStreak(uid, db: db);
       final rankingCount =
           await RankingService.instance.getMonthlyQuestionCount(db: db);

@@ -3,6 +3,7 @@ import '../core/helpers/map_parsing.dart';
 import '../models/streak_model.dart';
 import 'firebase_database_service.dart';
 import 'local_storage_service.dart';
+import 'offline_sync_service.dart';
 import 'server_time_service.dart';
 
 /// Persists and loads the user's daily quiz streak across local storage and
@@ -82,7 +83,8 @@ class StreakService {
           'serverUpdatedAt': db.serverTimestamp,
         });
       } catch (_) {
-        // Non-blocking fallback; local storage already persisted today's quiz.
+        // Queue for automatic sync once connectivity returns.
+        await OfflineSyncService.instance.markStreakDirty(uid);
       }
     }
     return updated;
